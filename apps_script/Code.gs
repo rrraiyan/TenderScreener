@@ -15,8 +15,8 @@
  *   then run installDailyTrigger(). Every morning at 08:00 Dhaka, Google then asks GitHub to start the agent.
  *   (GitHub's own scheduler is unreliable and can skip days; Google's time triggers are not.)
  *
- * Permissions are kept minimal on purpose. @OnlyCurrentDoc limits the script to THIS spreadsheet
- * (no access to the owner's other files), and no UI dialogs are used. Google therefore asks only:
+ * Permissions are kept minimal on purpose and pinned in appsscript.json (oauthScopes), so Google
+ * cannot widen them by guessing from the code. This script can reach THIS spreadsheet only. Google asks:
  *   - "See, edit, create and delete only the specific Google Sheets documents that this app is installed in"
  *   - "Send email as you"
  *   - "Connect to an external service" + "Allow this application to run when you are not present"
