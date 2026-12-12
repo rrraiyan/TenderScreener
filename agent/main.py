@@ -171,4 +171,8 @@ def run(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # Windows consoles may default to cp1252, which garbles or crashes on "·" and Bangla/accented titles.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(run())
