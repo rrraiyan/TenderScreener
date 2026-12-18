@@ -1,5 +1,7 @@
 # TenderScreener
 
+[![CI](https://github.com/rrraiyan/TenderScreener/actions/workflows/ci.yml/badge.svg)](https://github.com/rrraiyan/TenderScreener/actions/workflows/ci.yml)
+
 **An autonomous agent that screens public procurement portals every day and emails only the tenders worth bidding on.**
 
 Organisations that bid for consulting and training contracts lose hours scanning tender portals, and most of what they read is irrelevant (fuel, vehicles, construction…). TenderScreener reads every new notice from five international and national portals (UNDP, UNGM, Bangladesh e-GP, BRAC e-Tender, SME Foundation), narrows them to a shortlist with keyword filters, has an LLM judge each one against the organisation's service list, and delivers a short ranked digest by email. It runs daily for BuildNation, the organisation it was built for.
