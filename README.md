@@ -8,9 +8,9 @@ Organisations that bid for consulting and training contracts lose hours scanning
 
 Non-technical staff control what it looks for (services, keywords, recipients, thresholds) from a **Google Sheet**, with no code changes. Their *Relevant / Not relevant* verdicts on past results are fed back to the model, so the screening adapts to the organisation over time.
 
-![Sample digest from a local dry run with no API keys](docs/sample-digest.png)
+![Daily digest email with two AI-scored tenders and the status of all five portals](docs/sample-digest.png)
 
-*Digest from a local `--dry-run` with no API keys: all five portals read live, the two keyword matches are listed as "unscored" for manual review, and nothing is sent.*
+*Digest from 23 December 2026: 1,202 notices scanned across all five portals, 363 of them new, narrowed to two matches. The LLM scores each match for fit and gives a one-line reason.*
 
 ## How it works
 
@@ -71,7 +71,7 @@ python -m agent.main --dry-run
 
 `--dry-run` reads all five portals, prints the digest to the console and writes it to `dist/digest.html`. It sends no email and does not change `data/seen.json`. It looks back 2 days (`lookback_days` in `config/profile.yaml`) and skips notices already recorded in `data/seen.json`, so it lists only notices that are new since the last production run.
 
-API keys are optional. Without `GEMINI_API_KEY` or `COHERE_API_KEY` in `.env`, keyword matches are listed as `[unscored]` for manual review, as in the screenshot above. With a key, each candidate gets a 0-10 score and a one-line reason. Sending email needs the Google Sheet control panel (`APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN`; setup steps are in the comment at the top of `apps_script/Code.gs`) or the SMTP settings in `.env.example`.
+API keys are optional. Without `GEMINI_API_KEY` or `COHERE_API_KEY` in `.env`, keyword matches are listed as `[unscored]` for manual review. With a key, each candidate gets a 0-10 score and a one-line reason. Sending email needs the Google Sheet control panel (`APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN`; setup steps are in the comment at the top of `apps_script/Code.gs`) or the SMTP settings in `.env.example`.
 
 Other options: `--source egp` runs a single portal, `--since 3` looks back 3 days.
 
