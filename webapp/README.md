@@ -27,18 +27,26 @@ for its own company.
 
 ## Deploy
 
+The app reads this repository's public feed by default, so for another organisation steps 1 to 4
+are enough. To run your own feed instead, fork the repository, follow *The feed* below, set the feed
+starter's `GITHUB_REPO` to your fork, and set the app's script property `FEED_URL` to
+`https://<you>.github.io/<repo>/data/notices.json`.
+
 1. Go to [script.google.com](https://script.google.com), create a new project and name it TenderScreener.
 2. In Project Settings, tick **Show "appsscript.json" manifest file in editor**.
 3. Replace the contents of `appsscript.json` and `Code.gs` with the files here, and add a script file
    `Core` and an HTML file `Index` with the contents of `Core.gs` and `Index.html`.
 4. **Deploy → New deployment → Web app**: Execute as *User accessing the web app*, Who has access
    *Anyone with Google account*. Copy the web app URL.
-5. Put that URL in `ui/config.json` (`"app_url"`) and run `python scripts/build_ui.py`, so the demo's
-   setup page links to it.
+5. (Your own demo site only) Put that URL in `ui/config.json` (`"app_url"`), run
+   `python scripts/build_ui.py`, then commit, push and run *Publish site and tender feed* from the
+   Actions tab, so the site's setup page links to the app.
 
 Updating later: paste the changed files, then **Deploy → Manage deployments → Edit → New version**,
 which keeps the same URL. A change that adds a permission scope needs each user to open the app and
 allow it again.
+
+### The feed
 
 The feed comes from `.github/workflows/publish.yml`: turn on GitHub Pages with *GitHub Actions* as
 the source and set the repository variable `PUBLISH_ENABLED=true`. A Google time trigger

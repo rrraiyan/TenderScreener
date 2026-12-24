@@ -2,24 +2,37 @@
 
 [![CI](https://github.com/rrraiyan/TenderScreener/actions/workflows/ci.yml/badge.svg)](https://github.com/rrraiyan/TenderScreener/actions/workflows/ci.yml)
 
-**An autonomous agent that screens public procurement portals every day and emails only the tenders worth bidding on.**
+**Every morning, TenderScreener reads five public tender portals, has an AI judge the likely ones against what your organisation does, and emails a short ranked list of the tenders worth bidding on.**
 
-Organisations that bid for consulting and training contracts lose hours scanning tender portals, and most of what they read is irrelevant (fuel, vehicles, construction…). TenderScreener reads every new notice from five international and national portals (UNDP, UNGM, Bangladesh e-GP, BRAC e-Tender, SME Foundation), narrows them to a shortlist with keyword filters, has an LLM judge each one against the organisation's service list, and delivers a short ranked digest by email. It was built for BuildNation, a Bangladeshi edtech company, to screen tenders for its training and consulting work, and any organisation can point it at its own services.
+On 23 December 2026 it read 1,202 notices across UNDP, UNGM, Bangladesh e-GP, BRAC e-Tender and the SME Foundation. 363 of them were new. Two were worth a bid, and those two were the whole list.
 
-Non-technical staff control what it looks for (services, keywords, recipients, thresholds) from a dashboard or a **Google Sheet**, with no code changes. Their verdicts on past results (*Relevant*, *Not relevant*, *Applying*, *Applied*, with notes) are fed back to the model, so the screening adapts to the organisation over time.
+It started at BuildNation, a Bangladeshi edtech company, where I built it during my internship so the team could stop scrolling portals full of fuel, vehicle and construction notices. Any organisation can point it at its own services.
 
-**[Try the live demo](https://rrraiyan.github.io/TenderScreener/)**: a demo company with a selection of real digests from 15 to 23 December 2026. No sign-up needed.
-
-## Two ways to run it
-
-- **Hosted dashboard** (`webapp/`): any organisation signs in with Google, describes itself, pastes a free Gemini key (a Cohere key is an optional backup) and switches on daily scans. Settings, results and the schedule live in its own Google account, and the email comes from its own Gmail. A daily GitHub Actions job reads the portals once and publishes the public notices for every dashboard (`agent/publish.py`). Setup: [webapp/README.md](webapp/README.md).
-- **Self-hosted** (`agent/`): the full pipeline runs in your own fork on GitHub Actions, controlled from a Google Sheet. This is the setup described below.
+**[Open the live demo](https://rrraiyan.github.io/TenderScreener/)**: a selection of real digests from 15 to 23 December 2026, shown under a made-up company name. No sign-up, nothing to install.
 
 ![Daily digest email with two AI-scored tenders and the status of all five portals](docs/sample-digest.png)
 
-*Digest from 23 December 2026: 1,202 notices scanned across all five portals, 363 of them new, narrowed to two matches. The LLM scores each match for fit and gives a one-line reason.*
+*The 23 December digest. Each match has a 0-10 fit score, a one-line reason, its deadline, and the health of every portal underneath.*
+
+## What it does for a team
+
+- **Reads the portals so nobody has to.** One run covers UN agencies worldwide and Bangladesh's national systems, in English and Bangla.
+- **Scores fit with AI.** A keyword filter shortlists titles, then Gemini scores each one against the organisation's own description, services and delivery area, and says why in one line. If Gemini fails or reaches its free limit, an optional Cohere key takes over. If both fail, matches arrive marked unscored instead of being dropped.
+- **Learns from the team.** Staff mark results *Relevant*, *Not relevant*, *Applying* or *Applied*, with notes. The last 30 verdicts go into every scoring prompt, so the ranking adapts to what the team actually bids on.
+- **Needs no developer to run.** Services, keywords, recipients and the minimum score are set in a dashboard or a Google Sheet, with no code changes.
+- **Costs nothing to run.** It uses a free Google account and the free tiers of GitHub Actions and Pages, Gemini and Cohere.
+
+## Three ways in
+
+| You want to | Start here |
+|---|---|
+| See it working | [The live demo](https://rrraiyan.github.io/TenderScreener/), then the [Quickstart](#quickstart): the tests and a dry run against the live portals, with no keys or accounts |
+| Give a team a dashboard | Deploy the **hosted dashboard** (`webapp/`) from a Google account by following [webapp/README.md](webapp/README.md). Each user then signs in with Google, describes the company, pastes a free Gemini key and switches on daily scans. Settings, results and the schedule stay in their own Google account, and the email comes from their own Gmail. |
+| Run the whole pipeline yourself | The **self-hosted** agent (`agent/`), in your own fork on GitHub Actions, controlled from a Google Sheet: [Use it for your organisation](#use-it-for-your-organisation) |
 
 ## How it works
+
+The self-hosted agent runs this pipeline once a day:
 
 ```
 GitHub Actions (started daily by the Google Sheet's Apps Script trigger; cron slots as backup)
@@ -36,15 +49,24 @@ GitHub Actions (started daily by the Google Sheet's Apps Script trigger; cron sl
   └─ Remember    commit state back to the repo for the next run
 ```
 
+The hosted dashboard splits the same work in two, so the portals are read once a day for everyone:
+
+```
+~06:30 Dhaka  a Google time trigger (apps_script/feed_starter.gs) starts publish.yml on GitHub Actions
+              → reads the five portals once and publishes the public notices to GitHub Pages (agent/publish.py)
+08:00-12:00   each user's own trigger, at the hour they pick, runs the web app as that user
+              → keyword filter → Gemini (Cohere as backup) → email from their Gmail → rows in their own sheet
+```
+
 ## Engineering highlights
 
 - **Fault isolation:** each portal is independent. One broken or slow site never stops the run, and per-portal health with failure streaks is reported in every email.
 - **Resilient LLM layer:** batched structured-JSON prompts, per-call timeouts, a circuit breaker that drops a failing provider for the rest of the run, and automatic fallback between free-tier providers. Built after observing real overload behaviour: 503/504 errors and five-minute responses.
 - **No-code control and a feedback loop:** a Google Sheet plus Apps Script web app serves settings, sends email from an organisational account (no stored mailbox passwords) and logs results. Reviewers' verdicts become few-shot examples in the scoring prompt. The script is marked `@OnlyCurrentDoc`, so it can reach only its own spreadsheet, and `apps_script/appsscript.json` pins its OAuth scopes.
-- **Exactly-once reporting:** a 2-day overlapping lookback plus persistent dedup means a missed run never loses notices and nothing is reported twice. State is saved only after a successful send.
+- **Exactly-once reporting:** a 2-day overlapping lookback plus persistent dedup means a missed day never loses notices and nothing is reported twice. State is saved only after a successful send.
 - **Real-world scraping quirks handled:** anti-forgery tokens, fixed page-size APIs, User-Agent filtering, a server with an incomplete TLS chain (fixed by bundling the missing public intermediate certificate, keeping verification on), Bangla-numeral dates and mixed time zones.
 - **Tested offline:** 46 pytest tests run against recorded real portal responses and fake LLM and email endpoints, and 47 Node tests run the hosted edition's server code against stand-ins for Google's services. A parity test checks that both editions' keyword filters keep exactly the same notices from the recorded portal pages. They run before every scheduled run and in CI on Windows, macOS and Linux.
-- **Zero cost:** GitHub Actions, free LLM tiers and Google Workspace. Secrets live only in GitHub Actions secrets, and the schedule is disabled unless explicitly enabled per repository.
+- **Zero cost:** free tiers of GitHub Actions, Gemini and Cohere, and a free Google account. Secrets live only in GitHub Actions secrets, and the schedule is disabled unless explicitly enabled per repository.
 
 ## Quickstart
 
