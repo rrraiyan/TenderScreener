@@ -30,8 +30,8 @@ concurrency:
 
 jobs:
   watch:
-    # The daily schedule only runs in the deployment repo (the company copy), where the repository
-    # variable TENDER_WATCH_ENABLED=true is set. The public portfolio copy stays idle: no secrets, no failing runs.
+    # The schedule runs only in repositories where the variable TENDER_WATCH_ENABLED=true is set, so a new
+    # fork stays idle (no secrets, no failing runs) until it is set up. A run started by hand always runs.
     if: github.event_name == 'workflow_dispatch' || vars.TENDER_WATCH_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30

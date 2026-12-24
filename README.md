@@ -4,7 +4,7 @@
 
 **An autonomous agent that screens public procurement portals every day and emails only the tenders worth bidding on.**
 
-Organisations that bid for consulting and training contracts lose hours scanning tender portals, and most of what they read is irrelevant (fuel, vehicles, construction…). TenderScreener reads every new notice from five international and national portals (UNDP, UNGM, Bangladesh e-GP, BRAC e-Tender, SME Foundation), narrows them to a shortlist with keyword filters, has an LLM judge each one against the organisation's service list, and delivers a short ranked digest by email. It runs daily for BuildNation, the organisation it was built for.
+Organisations that bid for consulting and training contracts lose hours scanning tender portals, and most of what they read is irrelevant (fuel, vehicles, construction…). TenderScreener reads every new notice from five international and national portals (UNDP, UNGM, Bangladesh e-GP, BRAC e-Tender, SME Foundation), narrows them to a shortlist with keyword filters, has an LLM judge each one against the organisation's service list, and delivers a short ranked digest by email. It was built for BuildNation, a Bangladeshi edtech company, to screen tenders for its training and consulting work, and any organisation can point it at its own services.
 
 Non-technical staff control what it looks for (services, keywords, recipients, thresholds) from a **Google Sheet**, with no code changes. Their *Relevant / Not relevant* verdicts on past results are fed back to the model, so the screening adapts to the organisation over time.
 
@@ -77,6 +77,21 @@ API keys are optional. Without `GEMINI_API_KEY` or `COHERE_API_KEY` in `.env`, k
 
 Other options: `--source egp` runs a single portal, `--since 3` looks back 3 days.
 
+## Use it for your organisation
+
+The settings in `config/profile.yaml` and the sheet's starter rows are BuildNation's setup, kept as a worked example. To screen tenders for another organisation:
+
+1. **Describe the organisation:** a short intro, the services it offers or wants to grow into, and where it can deliver (for example "remotely anywhere, or in person in Nepal"). The AI scores each notice against this text and rejects work outside the delivery area.
+2. **Write the keyword lists:** a notice reaches the AI only if its title contains an include keyword and no exclude keyword, so this list decides what is ever considered. Start broad and narrow it with the reviewers' verdicts.
+3. **Set the name and recipients:** `name` is the heading and sender name of the digest.
+4. **Run it daily (optional):** fork the repository (or copy it into a private one), turn on Actions in its Actions tab, follow the setup steps at the top of `apps_script/Code.gs` (Google Sheet control panel, web app, daily trigger), add `GEMINI_API_KEY`, `APPS_SCRIPT_URL` and `APPS_SCRIPT_TOKEN` as repository secrets, and set the repository variable `TENDER_WATCH_ENABLED=true`.
+
+Steps 1 to 3 can be done in the sheet, with no code. Without the sheet, edit `config/profile.yaml` and send by SMTP: the settings are in `.env.example`, and on GitHub they go in the secrets `GMAIL_USER`, `GMAIL_APP_PASSWORD` and `EMAIL_TO`.
+
+Dates in the digest and the 08:00 daily start use Dhaka time, since four of the five portals publish in it.
+
+The five portals cover UN agencies worldwide and Bangladesh's national ones. Another portal is one adapter file in `agent/sources/` behind the common `Source` interface, plus its entry in `agent/sources/__init__.py`.
+
 ## Tests
 
 ```
@@ -103,7 +118,7 @@ agent/
 apps_script/
   Code.gs            Google Sheet control panel, mailer and results log
   appsscript.json    Apps Script manifest with the pinned OAuth scopes
-config/profile.yaml  default settings (overridden by the sheet)
+config/profile.yaml  example settings (BuildNation's setup), overridden by the sheet
 data/seen.json       memory of processed notices, committed by the daily run
 tests/               offline tests with recorded portal fixtures
 .github/workflows/   daily.yml (production run), ci.yml (tests on 3 OSes)
