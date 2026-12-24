@@ -55,6 +55,8 @@ copy .env.example .env
 python -m agent.main --dry-run
 ```
 
+`py` is the Python launcher that comes with the [python.org installer](https://www.python.org/downloads/windows/). If PowerShell says `py` is not recognized, install Python 3.12 from there, or replace `py -3.12` with the full path to your Python 3.12 `python.exe`.
+
 If PowerShell blocks `Activate.ps1`, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first.
 
 **macOS / Linux**
