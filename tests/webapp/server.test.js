@@ -142,6 +142,8 @@ test('the next scan skips what was already seen', () => {
 
 test('notices still in the feed stay seen; old ones are forgotten', () => {
   const g = setUp();
+  g.apiRunNow();   // an account with digests already
+  g.state.mail = [];
   g.state.books.sheet1.Seen = [['Key', 'Last listed in the feed'], ['undp:1', '2026-11-01'], ['gone:9', '2026-11-01'], ['gone:8', '2026-12-20']];
   g.dailyRun();
   const seen = Object.fromEntries(g.state.books.sheet1.Seen.slice(1).filter((x) => x[0]));
@@ -346,6 +348,7 @@ test('an old feed is reported even on a quiet day with empty-day emails off', ()
 test('the seen list is never left empty between writes', () => {
   const g = setUp();
   g.apiRunNow();
+  g.state.books.sheet1.Seen.push(['old:1', '2020-01-01']);   // an expired key, so the list gets shorter
   const calls = [];
   const sh = g.Sheets.Spreadsheets.Values;
   const [u, c] = [sh.update, sh.clear];
@@ -353,7 +356,7 @@ test('the seen list is never left empty between writes', () => {
   sh.clear = (b, id, range) => { calls.push('clear ' + range); return c(b, id, range); };
   g.dailyRun();
   const i = calls.findIndex((x) => x.startsWith('update Seen'));
-  assert.ok(i !== -1 && calls[i + 1] === 'clear Seen!A7:B', JSON.stringify(calls));
+  assert.ok(i !== -1 && calls[i + 1] === 'clear Seen!A7:B7', JSON.stringify(calls));
 });
 
 test('odd values typed in the sheet are kept in range', () => {
@@ -478,4 +481,83 @@ test('a failed drop-down never blocks the first sign-in', () => {
   g.Sheets.Spreadsheets.batchUpdate = () => { throw new Error('Quota exceeded'); };
   assert.match(g.apiGetState().sheetUrl, /sheet1/);
   assert.equal(g.state.user.SHEET_ID, 'sheet1');
+});
+
+test('a first scan of a big feed fills the seen list to the last row and still finishes', () => {
+  // the seen list ends exactly at the bottom of the grid, as on a real first run with 1,800+ notices
+  const many = Array.from({ length: 1831 }, (_, i) => ({ key: 'egp:' + (5000 + i), source: 'egp', portal: 'e-GP', title: 'Office supplies ' + i, url: 'https://egp.example/' + i, org: 'O', country: 'Bangladesh' }));
+  const g = setUp({ feed: feed({ notices: many }) });
+  const r = g.apiRunNow();
+  assert.equal(r.result.ok, true, JSON.stringify(r.result));
+  assert.equal(g.state.books.sheet1.Seen.filter((x) => x && x[0]).length, 1832, 'header and every notice');
+  const again = g.apiRunNow();
+  assert.equal(again.result.ok, true, JSON.stringify(again.result));
+});
+
+test('a shorter seen list clears the rows left below it', () => {
+  const g = setUp();
+  const seen = g.state.books.sheet1.Seen;
+  for (let i = 0; i < 50; i++) seen.push(['old:' + i, '2020-01-01']);
+  g.apiRunNow();
+  assert.ok(!seen.some((x) => x && String(x[0]).startsWith('old:')), 'expired keys are cleared');
+});
+
+test('a seen list left by a scan that never finished does not hide the first digest', () => {
+  const g = setUp();
+  const seen = g.state.books.sheet1.Seen;
+  ['undp:1', 'egp:3', 'undp:5'].forEach((k) => seen.push([k, '2026-12-24']));
+  const r = g.apiRunNow();
+  assert.equal(r.result.ok, true);
+  assert.equal(r.result.matches, 2, 'the first digest still has its matches');
+});
+
+test('a scan that stops says why, in the result, the scan log and the last-run record', () => {
+  const g = setUp({ feed: null });
+  const r = g.apiRunNow();
+  assert.equal(r.result.ok, false);
+  assert.match(r.result.problems.join(' '), /tender feed did not answer \(404\)/);
+  const log = g.apiScanLog().lines.map((l) => l.text);
+  assert.equal(log[0], 'Reading your settings.');
+  assert.match(log[log.length - 1], /^Stopped: The tender feed did not answer/);
+  assert.equal(r.state.lastRun.ok, false, 'the dashboard can show it later');
+  assert.throws(() => g.dailyRun(), /could not scan: The tender feed did not answer/, 'a morning run still fails loudly');
+});
+
+test('the scan log reports each step and which AI scored', () => {
+  const g = setUp();
+  g.apiRunNow();
+  const log = g.apiScanLog().lines.map((l) => l.text).join('\n');
+  assert.match(log, /The feed has \d+ notices from \d+ portals/);
+  assert.match(log, /match your keywords/);
+  assert.match(log, /with Gemini\./);
+  assert.match(log, /Sending the email to 2 recipients\./);
+  assert.match(log, /Done\.$/);
+  assert.equal(g.apiGetState().lastRun.ok, true);
+});
+
+test('a broken scan log never stops a scan', () => {
+  const g = setUp();
+  g.CacheService.getUserCache = () => { throw new Error('Cache unavailable'); };
+  const r = g.apiRunNow();
+  assert.equal(r.result.ok, true);
+  assert.equal(g.state.mail.length, 1);
+});
+
+test('a first scan that emails and then stops does not email the same notices again', () => {
+  const g = setUp();
+  const clear = g.Sheets.Spreadsheets.Values.append;
+  g.Sheets.Spreadsheets.Values.append = () => { throw new Error('Sheets is down'); };   // the digest is never saved
+  assert.equal(g.apiRunNow().result.ok, false);
+  assert.equal(g.state.mail.length, 1);
+  g.Sheets.Spreadsheets.Values.append = clear;
+  g.dailyRun();
+  assert.equal(g.state.mail.length, 2, 'the quiet-day note still goes out');
+  assert.doesNotMatch(g.state.mail[1].htmlBody, /Training of trainers/, 'without the matches already sent: ' + g.state.mail[1].subject);
+});
+
+test('the last-run record stays under the property size limit, even in Bengali', () => {
+  const g = setUp();
+  for (let i = 0; i < 40; i++) g.log_('প্রশিক্ষণ '.repeat(40));
+  g.saveLastRun_({ ok: false, problems: ['প্রশিক্ষণ '.repeat(3000)] });
+  assert.ok(Buffer.byteLength(g.state.user.LAST_RUN, 'utf8') <= 9000, String(Buffer.byteLength(g.state.user.LAST_RUN, 'utf8')));
 });

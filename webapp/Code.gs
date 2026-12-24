@@ -153,7 +153,8 @@ function apiGetState() {
     mode: 'app', email: Session.getActiveUser().getEmail(), settings: Object.assign({}, s, { name: digestName_(s) }),
     setupDone: CORE.validateSettings(s).length === 0 && !!(props_().getProperty('GEMINI_KEY') || props_().getProperty('COHERE_KEY')),
     keySaved: !!props_().getProperty('GEMINI_KEY'), backupKeySaved: !!props_().getProperty('COHERE_KEY'), scheduled: hasTrigger_(),
-    sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', digests: digests, verdicts: verdicts
+    sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', digests: digests, verdicts: verdicts,
+    lastRun: lastRun_()
   };
 }
 
@@ -254,19 +255,87 @@ function dailyRun() {
 /** One run at a time per account, so a manual scan and the morning run never email twice. */
 function run_(opts) {
   var lock = LockService.getUserLock();
-  if (!lock.tryLock(1000)) return { ok: false, busy: true, problems: ['A scan is already running. Try again in a few minutes.'] };
-  try { return scan_(opts); } finally { lock.releaseLock(); }
+  if (!lock.tryLock(1000)) return { ok: false, busy: true, problems: ['A scan is already running. Its progress shows on Today; try again once it ends.'] };
+  var result;
+  try {
+    logStart_();
+    try {
+      result = scan_(opts);
+    } catch (e) {
+      result = { ok: false, problems: [plainError_(e)] };
+    }
+    log_(result.ok === false ? 'Stopped: ' + (result.problems || []).join(' ') : 'Done.');
+    saveLastRun_(result);
+  } finally {
+    lock.releaseLock();
+  }
+  return result;
+}
+
+// ------------------------------------------------------------------ scan log (what the dashboard shows while a scan runs)
+
+var LOG_KEY = 'scan_log';
+
+// The log is a convenience: none of these may ever stop a scan, so each one swallows its own errors.
+function logStart_() {
+  try { CacheService.getUserCache().put(LOG_KEY, JSON.stringify({ started: new Date().toISOString(), lines: [] }), 3600); } catch (e) { /* no log this run */ }
+}
+
+/** One line of progress. The page reads these every few seconds while Scan now runs. */
+function log_(text) {
+  try {
+    var cache = CacheService.getUserCache(), cur = null;
+    try { cur = JSON.parse(cache.get(LOG_KEY) || 'null'); } catch (e) { cur = null; }
+    if (!cur) cur = { started: new Date().toISOString(), lines: [] };
+    cur.lines.push({ at: new Date().toISOString(), text: String(text).slice(0, 300) });
+    cur.lines = cur.lines.slice(-40);
+    cache.put(LOG_KEY, JSON.stringify(cur), 3600);
+  } catch (e) { /* the scan goes on without this line */ }
+}
+
+function readLog_() {
+  try { return JSON.parse(CacheService.getUserCache().get(LOG_KEY) || 'null'); } catch (e) { return null; }
+}
+
+function apiScanLog() { return readLog_() || { started: null, lines: [] }; }
+
+/** The last run's outcome stays after the page closes, so a morning scan that stopped is visible later. */
+function saveLastRun_(result) {
+  try {
+    var cur = readLog_() || { lines: [] };
+    var problems = (result.problems || []).join(' ').slice(0, 1000);
+    var last = { at: new Date().toISOString(), ok: result.ok !== false, problems: problems ? [problems] : [], lines: (cur.lines || []).slice(-25) };
+    var text = JSON.stringify(last);
+    // a property holds 9 KB; Bengali text takes up to 3 bytes a character, so count bytes, not characters
+    while (Utilities.newBlob(text).getBytes().length > 8500 && last.lines.length) { last.lines.shift(); text = JSON.stringify(last); }
+    props_().setProperty('LAST_RUN', text);
+  } catch (e) { /* the dashboard just won't show this run's record */ }
+}
+
+function lastRun_() {
+  try { return JSON.parse(props_().getProperty('LAST_RUN') || 'null'); } catch (e) { return null; }
+}
+
+/** An error in words a user can act on. Our own errors are already plain; others lose any address they carry. */
+function plainError_(e) {
+  var m = String((e && e.message) || e || 'Unknown error').replace(/https?:\/\/\S+/g, '').trim();
+  if (/Service invoked too many times|quota/i.test(m)) return 'A daily Google limit was reached. Try again tomorrow.';
+  if (/Address unavailable|DNS|timed? ?out|Timeout/i.test(m)) return 'A service did not answer in time. Try again in a few minutes.';
+  if (/Sheets|spreadsheet|Requested entity/i.test(m)) return 'Your sheet could not be opened or written to: ' + m.slice(0, 160);
+  return m.slice(0, 200);
 }
 
 // ------------------------------------------------------------------ the run
 
 function scan_(opts) {
   var started = Date.now();
+  log_('Reading your settings.');
   var id = store_(), s = readSettings_(id), name = digestName_(s);
   var problems = CORE.validateSettings(s);
   if (problems.length) return { ok: false, problems: problems };
   var runIso = new Date().toISOString();
 
+  log_('Reading the tender feed.');
   var feed = fetchFeed_();
   var portals = (feed.portals || []).filter(function (p) { return s.sources[p.name] !== false; });
   var notices = (feed.notices || []).filter(function (n) { return s.sources[n.source] !== false; });
@@ -276,10 +345,15 @@ function scan_(opts) {
   seenRows.forEach(function (r) { if (r[0]) seen[r[0]] = r[1]; });
   // a UN notice can reappear on another portal on a later day under the same reference
   var isSeen = function (n) { return seen[n.key] || (n.ref && seen['ref:' + n.ref]); };
-  var fresh = notices.filter(function (n) { return !isSeen(n); });
   var fp = fingerprint_(s), last = recentDigests_(id, 1)[0];
+  // before the first email, any seen list is left from a scan that never finished, so every notice is new
+  var firstDone = last || props_().getProperty('FIRST_SCAN_SENT');
+  var fresh = firstDone ? notices.filter(function (n) { return !isSeen(n); }) : notices.slice();
+  log_('The feed has ' + fmtN_(notices.length) + ' notices from ' + portals.filter(function (p) { return p.ok; }).length + ' portals' +
+       (feed.generated_at ? ', published ' + CORE.prettyDate(feed.generated_at, TZ_OFFSET_HOURS) + ' at ' + hhmm_(feed.generated_at) : '') +
+       '. ' + fmtN_(fresh.length) + ' are new to you.' + (feed.note ? ' ' + feed.note : ''));
   if (opts.manual && !fresh.length && last) {
-    if (last.fp === fp) return { ok: true, matches: 0, read: notices.length, sent: false, nothingNew: true, note: feed.note || '' };
+    if (last.fp === fp) { log_('Nothing new since your last scan, so no email this time.'); return { ok: true, matches: 0, read: notices.length, sent: false, nothingNew: true, note: feed.note || '' }; }
     // the settings changed since the last scan: look at today's notices again, except those already reported
     var reported = {};
     read_(id, TABS.log + '!L2:L').forEach(function (r) { if (r[0]) reported[r[0]] = 1; });
@@ -289,6 +363,7 @@ function scan_(opts) {
   var candidates = CORE.keywordFilter(fresh, s).map(function (n, i) { return { n: n, i: i }; })
     .sort(function (a, b) { return b.n.keyword_hits.length - a.n.keyword_hits.length || a.i - b.i; })
     .map(function (x) { return x.n; });
+  log_(fmtN_(candidates.length) + ' match your keywords' + (candidates.length ? '. Scoring ' + Math.min(candidates.length, MAX_AI_ITEMS) + ' with the AI, in groups of ' + CORE.BATCH_SIZE + '.' : ', so there is nothing for the AI to score.'));
 
   var scored = scoreAll_(s, candidates.slice(0, MAX_AI_ITEMS), feedback_(id), started + RUN_BUDGET_MS);
   var picked = CORE.applyVerdicts(candidates, scored.verdicts, s.min_score);
@@ -301,9 +376,14 @@ function scan_(opts) {
   var html = CORE.digestHtml(name, picked.matches, picked.unscored, portals, runIso, TZ_OFFSET_HOURS, note);
   // an old feed or a failed portal is always worth an email, so silence never hides a problem
   var send = picked.matches.length || picked.unscored.length || failed || feed.note || s.send_when_empty;
+  log_(picked.matches.length + ' scored ' + s.min_score + ' or more' + (picked.unscored.length ? ', and ' + picked.unscored.length + ' are listed unscored' : '') + '.');
   if (send) {
+    log_('Sending the email to ' + s.recipients.length + ' recipient' + (s.recipients.length === 1 ? '' : 's') + '.');
     MailApp.sendEmail({ to: s.recipients.join(','), subject: subject, htmlBody: html,
                         body: CORE.briefing(picked.matches, runIso, TZ_OFFSET_HOURS).headline, name: name });
+    props_().setProperty('FIRST_SCAN_SENT', '1');   // from now on the seen list counts, even if this run stops later
+  } else {
+    log_('No email: nothing matched, and emailing on days with no matches is off.');
   }
 
   // mark notices as seen straight after the send, so a later failure can never send them twice.
@@ -314,7 +394,10 @@ function scan_(opts) {
     .map(function (k) { return [k, seen[k]]; });
   // write the new list over the old one, then clear what is left below it (never an empty list in between)
   if (keep.length) write_(id, TABS.seen + '!A2:B' + (keep.length + 1), keep);
-  Sheets.Spreadsheets.Values.clear({}, id, TABS.seen + '!A' + (keep.length + 2) + ':B');
+  // clear only rows that held the old list: a range past the sheet's last row is refused
+  if (seenRows.length > keep.length) {
+    Sheets.Spreadsheets.Values.clear({}, id, TABS.seen + '!A' + (keep.length + 2) + ':B' + (seenRows.length + 1));
+  }
 
   // then remember what was sent, for the dashboard and the sheet
   var slim = function (m) { return { key: m.key, title: m.title, org: m.org, country: m.country, portal: m.portal, url: m.url,
@@ -322,11 +405,15 @@ function scan_(opts) {
   var digest = { sent: runIso, subject: subject, matches: picked.matches.map(slim), unscored: picked.unscored.map(slim),
                  portals: portals, read: notices.length, fresh: fresh.length, candidates: candidates.length, note: note, manual: !!opts.manual, fp: fp, emailed: !!send };
   append_(id, TABS.digests + '!A:E', [[runIso, subject, picked.matches.length, notices.length, fitCell_(digest)]]);
+  log_('Saving the results to your sheet.');
   append_(id, TABS.log + '!A:L', picked.matches.concat(picked.unscored).map(function (m) {
     return [runIso, m.score == null ? 'unscored' : m.score, m.title, m.org, m.country, m.deadline || '', m.url, m.reason || '', m.portal || m.source, '', '', m.key];
   }));
   return { ok: true, matches: picked.matches.length, read: notices.length, sent: !!send };
 }
+
+function fmtN_(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function hhmm_(iso) { var d = new Date(new Date(iso).getTime() + TZ_OFFSET_HOURS * 3600000); return ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2); }
 
 /** A short summary of the settings that decide what matches, to tell whether they changed between scans. */
 function fingerprint_(s) {
@@ -438,13 +525,14 @@ function providers_() {
 function scoreAll_(s, candidates, feedback, deadline) {
   var providers = providers_();
   if (!providers.length) return { verdicts: [], note: 'No AI key saved, so matches are listed unscored.' };
-  var verdicts = [], notes = [], all = CORE.batches(candidates), done = 0, unscoredBatches = 0;
+  var verdicts = [], notes = [], all = CORE.batches(candidates), done = 0, unscoredBatches = 0, stopped = false;
   all.forEach(function (batch, i) {
     var live = providers.filter(function (p) { return p.failures < 2; });
     if (!live.length) { unscoredBatches++; return; }
-    if (Date.now() + GEMINI_GAP_MS > deadline) return;   // out of time for this run: the rest stay unscored
+    if (Date.now() + GEMINI_GAP_MS > deadline) { if (!stopped) log_('Out of time for this run, so the rest are listed unscored.'); stopped = true; return; }   // the rest stay unscored
     if (i > 0) Utilities.sleep(GEMINI_GAP_MS);
     done++;
+    log_('Scoring ' + (i * CORE.BATCH_SIZE + 1) + ' to ' + (i * CORE.BATCH_SIZE + batch.length) + ' of ' + candidates.length + ' with ' + live[0].name + '.');
     var prompt = CORE.buildPrompt(s, feedback, batch);
     var scored = live.some(function (p) {
       if (Date.now() > deadline) return false;   // a fallback call can take a minute; the run must end well inside six
@@ -457,6 +545,7 @@ function scoreAll_(s, candidates, feedback, deadline) {
       } catch (e) {
         p.failures++;
         var why = e && e.safe ? e.message : p.name + ' did not answer';
+        log_(why + (live.indexOf(p) < live.length - 1 ? '. Trying ' + live[live.indexOf(p) + 1].name + '.' : '.'));
         if (notes.indexOf(why) === -1) notes.push(why);   // never the raw error: it can hold a URL
         return false;
       }

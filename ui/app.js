@@ -14,6 +14,7 @@
   function local(iso) { return new Date(new Date(iso).getTime() + TZ * 3600000); }
   function longDate(iso) { var d = local(iso); return DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + ['January','February','March','April','May','June','July','August','September','October','November','December'][d.getUTCMonth()]; }
   function shortDay(iso) { var d = local(iso); return DAYS[d.getUTCDay()].slice(0, 3) + ' ' + d.getUTCDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]; }
+  function hhmmss(iso) { var d = local(iso); return [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].map(function (n) { return ('0' + n).slice(-2); }).join(':'); }
   function hhmm(iso) { var d = local(iso); return ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2); }
   function fmt(n) { return n == null ? '—' : Number(n).toLocaleString('en-US'); }
 
@@ -34,9 +35,17 @@
       testKey: function (provider) { return call('apiTestKey', provider); },
       setSchedule: function (on) { return call('apiSetSchedule', on); },
       setVerdict: function (key, v) { return call('apiSetVerdict', key, v); },
-      runNow: function () { return call('apiRunNow'); }
+      runNow: function () { return call('apiRunNow'); },
+      scanLog: function () { return call('apiScanLog'); }
     };
   }
+
+  var demoScan = 0;
+  var DEMO_LOG = [[0, 'Reading your settings.'], [300, 'Reading the tender feed.'],
+    [900, 'The feed has 1,202 notices from 5 portals, published 23 Dec 2026 at 06:41. 363 are new to you.'],
+    [1300, '12 match your keywords. Scoring 12 with the AI, in groups of 8.'], [1700, 'Scoring 1 to 8 of 12 with Gemini.'],
+    [3000, 'Scoring 9 to 12 of 12 with Gemini.'], [4100, '2 scored 6 or more.'], [4400, 'Sending the email to 1 recipient.'],
+    [4800, 'Saving the results to your sheet.'], [5100, 'Done.']];
 
   function demoAdapter() {
     var d = JSON.parse(JSON.stringify(window.TS_DEMO));
@@ -48,7 +57,11 @@
       testKey: function (provider) { return delay({ ok: true, message: provider === 'cohere' ? 'Backup key works. Cohere answered in 2.4 s (demo).' : 'Key works. Gemini answered in 1.2 s (demo).' }, 700); },
       setSchedule: function (on) { d.scheduled = !!on; return delay({ ok: true, state: JSON.parse(JSON.stringify(d)) }); },
       setVerdict: function (key, v) { d.verdicts[key] = v; return delay({ ok: true }, 120); },
-      runNow: function () { return delay({ ok: true, result: { demo: true }, state: JSON.parse(JSON.stringify(d)) }, 3600); }
+      runNow: function () { demoScan = Date.now(); return delay({ ok: true, result: { demo: true }, state: JSON.parse(JSON.stringify(d)) }, 5200); },
+      scanLog: function () {   // what a real scan reports, step by step, so the demo shows the same log
+        var t = Date.now() - demoScan, lines = DEMO_LOG.filter(function (l) { return l[0] <= t; });
+        return delay({ started: new Date(demoScan).toISOString(), lines: lines.map(function (l) { return { at: new Date(now().getTime() + l[0]).toISOString(), text: l[1] }; }) }, 80);
+      }
     };
   }
 
@@ -115,18 +128,16 @@
   function portalsBlock(dg) {
     var ps = (dg && dg.portals) || [];
     var max = Math.max.apply(null, ps.map(function (p) { return p.scanned || 0; }).concat([1]));
-    if (!ui.scan) ps = ps.slice().sort(function (a, b) { return (b.ok - a.ok) || (b.scanned || 0) - (a.scanned || 0); });   // busiest first
+    ps = ps.slice().sort(function (a, b) { return (b.ok - a.ok) || (b.scanned || 0) - (a.scanned || 0); });   // busiest first
     var busiest = ps.filter(function (p) { return p.ok; })[0];
     var rows = ps.map(function (p, i) {
       var status, cls = 'portal';
-      if (ui.scan > 0 && ui.scan <= ps.length) status = i + 1 < ui.scan ? fmt(p.scanned) + ' notices' : (i + 1 === ui.scan ? 'Reading…' : 'Waiting');
-      else if (p.ok) status = fmt(p.scanned) + ' notices';
+      if (p.ok) status = fmt(p.scanned) + ' notices';
       else { status = "Didn't answer"; cls += ' failed'; }
       var w = p.ok ? Math.max(2, Math.round((p.scanned || 0) / max * 100)) : 0;
-      var reading = ui.scan > 0 && i + 1 >= ui.scan;
       return '<div class="' + cls + '"><div class="portal-top"><span>' + esc(p.label) + '</span><span class="mono small">' + esc(status) + '</span></div>' +
-        (reading ? '<div class="bar thick skeleton"></div>' : '<div class="bar thick" aria-hidden="true"><i style="width:' + w + '%"></i></div>') +
-        (!p.ok && !reading ? '<div class="small" style="color:var(--bad)">' + esc(String(p.error || '').slice(0, 120)) + '</div>' : '') + '</div>';
+        '<div class="bar thick" aria-hidden="true"><i style="width:' + w + '%"></i></div>' +
+        (!p.ok ? '<div class="small" style="color:var(--bad)">' + esc(String(p.error || '').slice(0, 120)) + '</div>' : '') + '</div>';
     }).join('');
     return '<section class="section"><div class="section-head"><div><h2>Notices read today, by portal</h2><p class="small">' +
       (busiest ? 'Each bar is compared with the busiest portal, ' + esc(busiest.label) + ' (' + fmt(busiest.scanned) + ').' : '') + '</p></div></div>' +
@@ -151,10 +162,26 @@
       '<h1 class="sr">' + title + '</h1></div>';
   }
 
+  /** The scan's own log while it runs, then the outcome; a stopped morning scan shows its log too. */
+  function scanBox() {
+    var lr = ui.data && ui.data.lastRun, lines = ui.log || [];
+    var showLast = !ui.scan && !lines.length && lr && !lr.ok;
+    if (showLast) lines = lr.lines || [];
+    if (!ui.scan && !lines.length) return ui.notes.scan ? '<p class="note ' + (ui.notes.scanBad ? 'bad' : 'good') + '" role="status">' + esc(ui.notes.scan) + '</p>' : '';
+    var list = '<ol class="scanlog-lines">' + lines.map(function (l) {
+      return '<li><span class="mono">' + esc(hhmmss(l.at)) + '</span>' + esc(l.text) + '</li>'; }).join('') +
+      (ui.scan ? '<li class="wait"><span class="mono">…</span>Working</li>' : '') + '</ol>';
+    var head = ui.scan ? 'Scan in progress' : showLast ? 'The last scan, at ' + esc(hhmm(lr.at)) + ', stopped' : 'Scan log';
+    return '<div class="scanlog" role="log" aria-live="polite"><div class="label">' + head + '</div>' + list +
+      (ui.scan ? '<p class="small">A scan usually takes 1 to 4 minutes. You can leave this page: the scan carries on and the email still arrives.</p>' : '') +
+      (showLast ? '<p class="note bad">' + esc((lr.problems || []).join(' ')) + '</p>'
+        : ui.notes.scan ? '<p class="note ' + (ui.notes.scanBad ? 'bad' : 'good') + '" role="status">' + esc(ui.notes.scan) + '</p>' : '') + '</div>';
+  }
+
   function today() {
     var dg = latest();
-    if (!dg) return '<section class="lead"><h2 class="headline">No digest yet.</h2><p class="lede">Finish the settings, then press Scan now to run the first one. It takes about a minute.</p>' +
-      '<div class="row"><button class="btn" data-act="tab" data-tab="settings">Open settings</button>' + scanButton() + '</div></section>';
+    if (!dg) return '<section class="lead"><h2 class="headline">No digest yet.</h2><p class="lede">Finish the settings, then press Scan now to run the first one. It usually takes 1 to 4 minutes, and its progress shows here.</p>' +
+      '<div class="row"><button class="btn" data-act="tab" data-tab="settings">Open settings</button>' + scanButton() + '</div>' + scanBox() + '</section>';
     var b = CORE.briefing(dg.matches || [], dg.sent, TZ);
     var top = (dg.matches || []).slice(0, 3);
     var tr = trend(), max = Math.max.apply(null, tr.map(function (x) { return x.n; }).concat([1]));
@@ -164,7 +191,7 @@
       '<h2 class="headline">' + esc(b.headline) + '</h2><p class="lede">' + esc(b.line) + '</p>' +
       '<div class="row">' + ((dg.matches || []).length ? '<button class="btn" data-act="tab" data-tab="matches">Review matches</button>' : '') +
       '<button class="btn ghost" data-act="tab" data-tab="digests">Open the email</button>' + scanButton() + '</div>' +
-      (ui.notes.scan ? '<p class="note ' + (ui.notes.scanBad ? 'bad' : 'good') + '">' + esc(ui.notes.scan) + '</p>' : '') + '</section>' +
+      scanBox() + '</section>' +
       '<div class="stats">' + stat((dg.matches || []).length, 'matches', true) + stat(fmt(dg.read), 'notices read') +
       stat(fmt(dg.fresh), 'new since the last scan') + stat(hour, ui.data.scheduled ? 'next scan, Dhaka' : 'daily scans') + '</div>' +
       '<section class="section"><div class="section-head"><h2>Best matches today</h2>' +
@@ -177,7 +204,7 @@
   }
 
   function scanButton() {
-    return ui.scan ? '<button class="btn ghost" disabled>Reading portals…</button>'
+    return ui.scan ? '<button class="btn ghost" disabled>Scanning…</button>'
       : '<button class="btn ghost" data-act="scan">Scan now</button>';
   }
 
@@ -370,17 +397,6 @@
     };
   }
 
-  function scanAnimation(done) {
-    var steps = ((latest() && latest().portals) || []).length || 5;
-    ui.scan = 1; render();
-    var tick = function () {
-      if (!ui.scan) return;
-      if (ui.scan < steps + 1) { ui.scan++; render(); setTimeout(tick, 600); }
-    };
-    setTimeout(tick, 600);
-    return done;
-  }
-
   root.addEventListener('submit', function (e) {
     var form = e.target.getAttribute('data-form');
     if (!form) return;
@@ -427,18 +443,28 @@
       api.setVerdict(key, v).then(function (r) { if (r && r.ok === false) undo(r.message); }).catch(function (err) { undo(err.message); });
     }
     else if (act === 'scan') {
-      ui.notes.scan = '';
+      ui.notes.scan = ''; ui.log = []; ui.scan = 1; render();
+      var clicked = Date.now() - 60000;   // a log older than this click belongs to an earlier scan
+      var fresh = function (l) { return l && l.started && new Date(l.started).getTime() >= clicked ? l.lines || [] : null; };
       var p = api.runNow();
-      scanAnimation();
-      p.then(function (r) {
+      var poll = function () {
+        if (!ui.scan) return;
+        api.scanLog().then(function (l) { if (!ui.scan) return; var lines = fresh(l); if (lines) ui.log = lines; if (ui.tab === 'today' && ui.view === 'app') render(); setTimeout(poll, 2500); })
+          .catch(function () { setTimeout(poll, 5000); });
+      };
+      setTimeout(poll, 1200);
+      var finish = function () { return api.scanLog().then(function (l) { ui.log = fresh(l) || ui.log; }).catch(function () {}); };
+      p.then(function (r) { return finish().then(function () { return r; }); }).then(function (r) {
         ui.scan = 0; ui.data = r.state || ui.data; ui.notes.scanBad = false;
         var res = r.result || {};
-        if (res.demo) ui.notes.scan = 'Demo: in your own setup this reads the portals now and emails you the result.';
+        if (res.demo) ui.notes.scan = 'Demo: in your own setup, this scan reads the morning\'s feed and emails you the result.';
         else if (res.ok === false) { ui.notes.scan = (res.problems || []).join(' '); ui.notes.scanBad = true; }
         else if (res.nothingNew) ui.notes.scan = 'Nothing new since the last scan, so no email was sent.' + (res.note ? ' ' + res.note : '');
         else ui.notes.scan = 'Done. ' + res.matches + ' match' + (res.matches === 1 ? '' : 'es') + ' from ' + fmt(res.read) + ' notices' + (res.sent ? ', and the email is on its way.' : '.');
         render();
-      }).catch(function (err) { ui.scan = 0; ui.notes.scan = err.message; ui.notes.scanBad = true; render(); });
+      }).catch(function (err) {
+        finish().then(function () { ui.scan = 0; ui.notes.scan = 'The scan could not finish: ' + err.message; ui.notes.scanBad = true; render(); });
+      });
     }
     else if (act === 'schedule') {
       api.setSchedule(!ui.data.scheduled).then(function (r) {

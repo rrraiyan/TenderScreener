@@ -30,6 +30,9 @@ function makeSheets(state) {
     return state.books[id];
   };
   const grid = (id, tab) => { const b = book(id); if (!b[tab]) throw new Error('Unable to parse range: ' + tab); return b[tab]; };
+  // the real grid has a row count: a new tab has 1,000 rows, writes past the end add rows, and a clear past it is refused
+  const rows = (id, tab) => (state.gridRows[id + '!' + tab] = state.gridRows[id + '!' + tab] || 1000);
+  const grow = (id, tab, n) => { state.gridRows[id + '!' + tab] = Math.max(rows(id, tab), n); };
   return {
     Spreadsheets: {
       create(body) {
@@ -57,14 +60,17 @@ function makeSheets(state) {
             const row = (g[r.r0 + i] = g[r.r0 + i] || []);
             vals.forEach((v, j) => { row[r.c0 + j] = v; });
           });
+          grow(id, r.tab, r.r0 + body.values.length);
         },
         append(body, id, range) {
           checkCells(body.values);
           const g = grid(id, a1(range).tab);
           body.values.forEach((vals) => g.push(vals.slice()));
+          grow(id, a1(range).tab, g.length);
         },
         clear(body, id, range) {
           const r = a1(range), g = grid(id, r.tab);
+          if (r.r0 >= rows(id, r.tab)) throw new Error('API call to sheets.spreadsheets.values.clear failed with error: Range (' + range + ') exceeds grid limits. Max rows: ' + rows(id, r.tab));
           for (let i = r.r0; i < g.length && i <= r.r1; i++) if (g[i]) g[i] = g[i].map((v, j) => (j >= r.c0 && j <= r.c1 ? '' : v));
         },
       },
@@ -81,7 +87,7 @@ function props(map) {
 }
 
 function load({ feed, gemini, cohere, geminiMs = 4000, email = 'tenders@acme-learning.example' } = {}) {
-  const state = { books: {}, created: 0, user: {}, script: {}, triggers: [], mail: [], fetches: [], reads: [], batchUpdates: [], sleeps: 0, locked: false, clock: 0 };
+  const state = { books: {}, created: 0, user: {}, script: {}, triggers: [], mail: [], fetches: [], reads: [], batchUpdates: [], sleeps: 0, locked: false, clock: 0, cache: {}, gridRows: {} };
   const Response = (code, text) => ({ getResponseCode: () => code, getContentText: () => text });
   class FakeDate extends Date {
     constructor(...a) { super(...(a.length ? a : [FakeDate.now()])); }
@@ -98,7 +104,8 @@ function load({ feed, gemini, cohere, geminiMs = 4000, email = 'tenders@acme-lea
       if (Buffer.byteLength(m.htmlBody || '') > 200 * 1024) throw new Error('Argument too large: htmlBody');
       state.mail.push(m);
     } },
-    Utilities: { sleep: (ms) => { state.sleeps++; state.clock += ms; } },
+    Utilities: { sleep: (ms) => { state.sleeps++; state.clock += ms; }, newBlob: (t) => ({ getBytes: () => [...Buffer.from(String(t), 'utf8')] }) },
+    CacheService: { getUserCache: () => ({ get: (k) => (k in state.cache ? state.cache[k] : null), put: (k, v) => { state.cache[k] = String(v); } }) },
     LockService: { getUserLock: () => ({ tryLock: () => (state.locked ? false : (state.locked = true)), releaseLock: () => { state.locked = false; } }) },
     UrlFetchApp: {
       fetch(url, opts) {

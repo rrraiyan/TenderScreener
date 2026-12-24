@@ -8,11 +8,9 @@ On 23 December 2026 it read 1,202 notices across UNDP, UNGM, Bangladesh e-GP, BR
 
 It started at BuildNation, a Bangladeshi edtech company, where I built it during my internship so the team could stop scrolling portals full of fuel, vehicle and construction notices. Any organisation can point it at its own services.
 
-**[Open the live demo](https://rrraiyan.github.io/TenderScreener/)**: a selection of real digests from 15 to 23 December 2026, shown under a made-up company name. No sign-up, nothing to install.
+[![The TenderScreener dashboard on a laptop and a phone, showing the 23 December briefing: 2 matches from 1,202 notices read](docs/dashboard-preview.png)](https://rrraiyan.github.io/TenderScreener/)
 
-![Daily digest email with two AI-scored tenders and the status of all five portals](docs/sample-digest.png)
-
-*The 23 December digest. Each match has a 0-10 fit score, a one-line reason, its deadline, and the health of every portal underneath.*
+**[Open the live demo](https://rrraiyan.github.io/TenderScreener/)** to see it at work for a made-up company, Acme Learning, with real digests from 15 to 23 December 2026. No sign-up, nothing to install. Inside it you can review the matches, mark verdicts, read the emails it sent and open the sheet it keeps.
 
 ## What it does for a team
 
@@ -65,7 +63,7 @@ The hosted dashboard splits the same work in two, so the portals are read once a
 - **No-code control and a feedback loop:** a Google Sheet plus Apps Script web app serves settings, sends email from an organisational account (no stored mailbox passwords) and logs results. Reviewers' verdicts become few-shot examples in the scoring prompt. The script is marked `@OnlyCurrentDoc`, so it can reach only its own spreadsheet, and `apps_script/appsscript.json` pins its OAuth scopes.
 - **Exactly-once reporting:** a 2-day overlapping lookback plus persistent dedup means a missed day never loses notices and nothing is reported twice. State is saved only after a successful send.
 - **Real-world scraping quirks handled:** anti-forgery tokens, fixed page-size APIs, User-Agent filtering, a server with an incomplete TLS chain (fixed by bundling the missing public intermediate certificate, keeping verification on), Bangla-numeral dates and mixed time zones.
-- **Tested offline:** 46 pytest tests run against recorded real portal responses and fake LLM and email endpoints, and 47 Node tests run the hosted edition's server code against stand-ins for Google's services. A parity test checks that both editions' keyword filters keep exactly the same notices from the recorded portal pages. They run before every scheduled run and in CI on Windows, macOS and Linux.
+- **Tested offline:** 46 pytest tests run against recorded real portal responses and fake LLM and email endpoints, and 55 Node tests run the hosted edition's server code against stand-ins for Google's services. A parity test checks that both editions' keyword filters keep exactly the same notices from the recorded portal pages. They run before every scheduled run and in CI on Windows, macOS and Linux.
 - **Zero cost:** free tiers of GitHub Actions, Gemini and Cohere, and a free Google account. Secrets live only in GitHub Actions secrets, and the schedule is disabled unless explicitly enabled per repository.
 
 ## Quickstart
