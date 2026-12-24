@@ -101,3 +101,11 @@ def test_prune_and_health(tmp_path):
     assert state.record_health("egp", False, date(2026, 10, 19)) == 1
     assert state.record_health("egp", False, date(2026, 10, 20)) == 2
     assert state.record_health("egp", True, date(2026, 10, 21)) == 0
+
+
+def test_digest_keeps_only_plain_web_links():
+    from agent.notify import _card
+    n = Notice(source="smef", id="1", title="Training", url="javascript:alert(1)", also_on=["data:text/html,x", "https://ungm.example/9"])
+    html = _card(n)
+    assert "javascript:" not in html and "data:" not in html
+    assert 'href="#"' in html and 'href="https://ungm.example/9"' in html

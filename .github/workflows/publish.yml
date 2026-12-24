@@ -1,0 +1,84 @@
+name: Publish site and tender feed
+
+# Builds the public site (landing page and live demo) and today's tender feed, then deploys both to
+# GitHub Pages. The hosted dashboard (webapp/) reads the feed, so every company that signs in sees the
+# same public notices. The feed holds public notice text only: no keys, settings or addresses.
+#
+# Main daily start: a Google Apps Script time trigger (apps_script/feed_starter.gs) starts this workflow
+# at about 06:30 Dhaka. GitHub's own scheduler can start runs late or skip them, so the cron slot below
+# is only a backup, and it does nothing when that morning's feed is already out.
+#
+# Runs only where the repository variable PUBLISH_ENABLED=true is set and Pages is set to
+# "GitHub Actions", so forks stay idle. A run started by hand or by the trigger always runs.
+
+on:
+  schedule:
+    - cron: "20 1 * * *"   # 07:20 Dhaka backup; dashboards scan from 08:00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || vars.PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      published: ${{ steps.feed.outputs.published }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Self-test (offline)
+        run: |
+          python -m pytest -q
+          node --test 'tests/webapp/*.test.js'
+          python scripts/build_ui.py --check
+
+      # Reuses notice details from the last published feed, so unchanged notices are not fetched again.
+      - name: Read the portals
+        id: feed
+        run: |
+          python -m agent.publish \
+            --previous "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/notices.json" \
+            ${{ github.event_name == 'schedule' && '--skip-if-fresh 12' || '' }}
+          echo "published=$([ -f site/data/notices.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/configure-pages@v5
+        if: steps.feed.outputs.published == 'true'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.feed.outputs.published == 'true'
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

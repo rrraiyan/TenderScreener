@@ -5,3 +5,4 @@ __pycache__/
 dist/
 private-docs/
 data/settings_cache.json
+site/data/

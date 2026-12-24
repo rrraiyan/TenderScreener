@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import smtplib
 import ssl
 from dataclasses import dataclass
@@ -36,18 +37,23 @@ def _fmt(d: datetime | None) -> str:
     return d.astimezone(dates.DHAKA).strftime("%d %b %Y %H:%M") + " BDT" if d else "—"
 
 
+def _link(url: str) -> str:
+    """Portal links are untrusted: only plain web links are kept in the email."""
+    return escape(url) if re.match(r"https?://", url or "", re.I) else "#"
+
+
 def _card(n: Notice) -> str:
     score = (f'<span style="background:#0b6b3a;color:#fff;border-radius:4px;padding:1px 6px;font-weight:600">{n.score:g}/10</span>'
              if n.score is not None else
              '<span style="background:#777;color:#fff;border-radius:4px;padding:1px 6px">unscored</span>')
     cat = f" · {escape(n.fit_category)}" if n.fit_category else ""
-    extra = "".join(f' · <a href="{escape(u)}">also here</a>' for u in n.also_on)
+    extra = "".join(f' · <a href="{_link(u)}">also here</a>' for u in n.also_on)
     reason = f'<div style="margin-top:4px;color:#333">{escape(n.reason)}</div>' if n.reason else ""
     hits = f'<div style="color:#888;font-size:12px">keywords: {escape(", ".join(n.keyword_hits))}</div>' if n.keyword_hits else ""
     return f"""
 <tr><td style="padding:10px 0;border-bottom:1px solid #eee">
   <div>{score}{cat}</div>
-  <div style="margin-top:4px;font-size:15px"><a href="{escape(n.url)}" style="color:#0645ad;text-decoration:none"><b>{escape(n.title)}</b></a></div>
+  <div style="margin-top:4px;font-size:15px"><a href="{_link(n.url)}" style="color:#0645ad;text-decoration:none"><b>{escape(n.title)}</b></a></div>
   <div style="color:#555;font-size:13px">{escape(n.org)} · {escape(n.country)} · {escape(n.notice_type)}{' · Ref ' + escape(n.reference) if n.reference else ''}</div>
   <div style="color:#555;font-size:13px">Deadline: <b>{_fmt(n.deadline)}</b> {('(' + _days_left(n.deadline) + ')') if n.deadline else ''}{extra}</div>
   {reason}{hits}
