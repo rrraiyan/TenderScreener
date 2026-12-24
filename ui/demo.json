@@ -54,7 +54,8 @@
     "data analysis",
     "report writing",
     "consultancy",
-    "consultant"
+    "consultant",
+    "প্রশিক্ষণ"
    ],
    "exclude_keywords": [
     "hotel",
@@ -505,6 +506,7 @@
      }
     ]
    }
-  ]
+  ],
+  "backupKeySaved": true
  }
 }

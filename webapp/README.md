@@ -1,7 +1,7 @@
 # TenderScreener web app (hosted edition)
 
 A dashboard any organisation can use with its Google account: sign in, describe the company, paste a
-free Gemini key, switch on daily scans. Nothing to install, no spreadsheet to edit, no server to pay for.
+free Gemini key (and, if it likes, a Cohere key as backup), switch on daily scans. Nothing to install, no spreadsheet to edit, no server to pay for.
 
 One Apps Script deployment serves everyone. It runs **as the person who opens it**, so each company's
 data stays in its own account:
@@ -9,7 +9,7 @@ data stays in its own account:
 | What | Where it lives |
 |---|---|
 | Settings, every match, every email sent | a spreadsheet the app creates in the user's Drive (it can open only files it created) |
-| Gemini key | the user's private script storage, never sent back to the page |
+| Gemini key, and an optional Cohere key as backup | the user's private script storage, never sent back to the page |
 | Daily scan | a time trigger in the user's account, at the hour they pick |
 | The email | sent from the user's own Gmail |
 | Today's tender notices | the public feed that `.github/workflows/publish.yml` writes to GitHub Pages |
@@ -20,7 +20,7 @@ for its own company.
 
 ## Files
 
-- `Code.gs`: server side (storage, the page's calls, the daily run, Gemini, email)
+- `Code.gs`: server side (storage, the page's calls, the daily run, Gemini and the Cohere backup, email)
 - `Core.gs`: matching, prompt and email logic with no Google services, tested in Node (`tests/webapp/`)
 - `Index.html`: the dashboard, **built** from `ui/` by `python scripts/build_ui.py`; don't edit it by hand
 - `appsscript.json`: manifest with the OAuth scopes and web app settings
@@ -59,6 +59,34 @@ Google shows *"Google hasn't verified this app"*, because the app is not submitt
 verification. Users press **Advanced → Go to TenderScreener** and allow it once. Until an app is
 verified, Google allows it 100 new users in total, and a Google Workspace admin can block
 unverified apps for their organisation.
+
+## Using it day to day
+
+- **Settings:** five numbered parts. *About your company* and *What to look for* tell the AI what fits;
+  *The daily email* sets who gets it, the lowest score to send, the scan hour and whether to email on
+  days with no matches (on by default, so a quiet day still shows the scan ran).
+- **AI keys:** a free Gemini key is the main one. An optional Cohere key is a backup: it scores a batch
+  only when Gemini fails or reaches its free limit. Keys are stored in the user's private script
+  storage and never shown again; *Test the saved key* checks one without revealing it.
+- **Verdicts:** every match on the Matches tab has Relevant, Not relevant, Applying and Applied. The
+  same choices are a drop-down in the sheet's *Your verdict* column, with a *Notes* column beside it.
+  The last 30 verdicts and their notes go into each scoring prompt, so results adapt to the company.
+  Pressing a verdict in the dashboard keeps any note typed in the sheet.
+- **The sheet:** *Open in Google Sheets* at the bottom of Settings opens it. Tabs: Settings,
+  Opportunities (every match, listed once), Digests (every email sent) and Seen (every notice already
+  read, so nothing repeats).
+
+## If something goes wrong
+
+- **No email one morning:** open the dashboard. Today shows the last scan and Scan now runs one by hand. If a scan stopped with an error, Google also emails the account owner about the failed trigger.
+- **A portal "didn't answer" in the email:** that website was slow or down. It is read again the next morning; only worry if it fails for several days in a row.
+- **Matches listed as unscored:** the AI key hit its free limit or failed. Add the optional Cohere key in Settings as a backup.
+- **The email says the feed is old:** the repository's feed job didn't run. See the feed notes above (an expired GitHub token or a turned-off workflow).
+- **Once a year:** the feed starter's GitHub token expires. Make a new one and replace `GITHUB_PAT`.
+
+## Permissions
+
+The app asks for: files it creates in Drive (`drive.file`), sending email as the user, connecting to the tender feed and the AI services (Gemini, and Cohere when a backup key is saved), running daily while the user is away, and the user's email address (to show it as the sender). The self-hosted control panel needs `spreadsheets.currentonly` instead of `drive.file`, because it lives inside one sheet; this app creates its own sheet, so it uses the narrowest scope that allows that.
 
 ## Limits
 

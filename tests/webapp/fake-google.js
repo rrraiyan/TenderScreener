@@ -36,8 +36,9 @@ function makeSheets(state) {
         const id = 'sheet' + (++state.created);
         state.books[id] = {};
         body.sheets.forEach((s) => { state.books[id][s.properties.title] = []; });
-        return { spreadsheetId: id };
+        return { spreadsheetId: id, sheets: body.sheets.map((s, i) => ({ properties: { title: s.properties.title, sheetId: 100 + i } })) };
       },
+      batchUpdate(body, id) { book(id); state.batchUpdates.push(body); return {}; },
       Values: {
         get(id, range) {
           const r = a1(range), g = grid(id, r.tab), rows = [];
@@ -79,8 +80,8 @@ function props(map) {
   };
 }
 
-function load({ feed, gemini, geminiMs = 4000, email = 'tenders@acme-learning.example' } = {}) {
-  const state = { books: {}, created: 0, user: {}, script: {}, triggers: [], mail: [], fetches: [], reads: [], sleeps: 0, locked: false, clock: 0 };
+function load({ feed, gemini, cohere, geminiMs = 4000, email = 'tenders@acme-learning.example' } = {}) {
+  const state = { books: {}, created: 0, user: {}, script: {}, triggers: [], mail: [], fetches: [], reads: [], batchUpdates: [], sleeps: 0, locked: false, clock: 0 };
   const Response = (code, text) => ({ getResponseCode: () => code, getContentText: () => text });
   class FakeDate extends Date {
     constructor(...a) { super(...(a.length ? a : [FakeDate.now()])); }
@@ -108,6 +109,11 @@ function load({ feed, gemini, geminiMs = 4000, email = 'tenders@acme-learning.ex
           state.clock += geminiMs;
           const prompt = JSON.parse(opts.payload).contents[0].parts[0].text;
           return gemini ? gemini(prompt) : Response(500, '');
+        }
+        if (url.includes('api.cohere.com')) {
+          state.clock += geminiMs;
+          const prompt = JSON.parse(opts.payload).messages[0].content;
+          return cohere ? cohere(prompt) : Response(500, '');
         }
         throw new Error('unexpected fetch ' + url);
       },

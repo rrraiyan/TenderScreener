@@ -17,6 +17,7 @@
 var FEED_URL_DEFAULT = 'https://rrraiyan.github.io/TenderScreener/data/notices.json';
 var TZ_OFFSET_HOURS = 6;   // digest dates in Dhaka time, like the portals
 var TABS = { settings: 'Settings', log: 'Opportunities', digests: 'Digests', seen: 'Seen' };
+var VERDICTS = ['', 'Relevant', 'Not relevant', 'Applying', 'Applied'];
 var LOG_HEADERS = ['Date found', 'Score', 'Title', 'Organisation', 'Country', 'Deadline', 'Link', 'Why (AI)', 'Portal', 'Your verdict', 'Notes', 'Key'];
 var SEEN_DAYS = 21;
 var MAX_AI_ITEMS = 120;
@@ -61,6 +62,14 @@ function store_() {
     sheets: [TABS.settings, TABS.log, TABS.digests, TABS.seen].map(function (t) { return { properties: { title: t } }; })
   });
   id = created.spreadsheetId;
+  // a drop-down for "Your verdict" in the sheet, as in the self-hosted control panel
+  var logSheet = (created.sheets || []).filter(function (x) { return x.properties.title === TABS.log; })[0];
+  try {
+    if (logSheet) Sheets.Spreadsheets.batchUpdate({ requests: [{ setDataValidation: {
+      range: { sheetId: logSheet.properties.sheetId, startRowIndex: 1, startColumnIndex: 9, endColumnIndex: 10 },
+      rule: { condition: { type: 'ONE_OF_LIST', values: VERDICTS.slice(1).map(function (v) { return { userEnteredValue: v }; }) },
+              showCustomUi: true, strict: false } } }] }, id);
+  } catch (e) { /* only a convenience: the dashboard sets verdicts either way */ }
   write_(id, TABS.settings + '!A1:C1', [['Setting', 'Value', 'Edit here or in the dashboard']]);
   write_(id, TABS.log + '!A1:L1', [LOG_HEADERS]);
   write_(id, TABS.digests + '!A1:E1', [['Sent', 'Subject', 'Matches', 'Notices read', 'Data']]);
@@ -142,8 +151,8 @@ function apiGetState() {
   read_(id, TABS.log + '!J2:L').forEach(function (r) { if (r[2] && r[0]) verdicts[r[2]] = r[0]; });
   return {
     mode: 'app', email: Session.getActiveUser().getEmail(), settings: Object.assign({}, s, { name: digestName_(s) }),
-    setupDone: CORE.validateSettings(s).length === 0 && !!props_().getProperty('GEMINI_KEY'),
-    keySaved: !!props_().getProperty('GEMINI_KEY'), scheduled: hasTrigger_(),
+    setupDone: CORE.validateSettings(s).length === 0 && !!(props_().getProperty('GEMINI_KEY') || props_().getProperty('COHERE_KEY')),
+    keySaved: !!props_().getProperty('GEMINI_KEY'), backupKeySaved: !!props_().getProperty('COHERE_KEY'), scheduled: hasTrigger_(),
     sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', digests: digests, verdicts: verdicts
   };
 }
@@ -165,30 +174,33 @@ function sanitize_(input) {
   }).filter(function (x) { return x.name; });
   if ('min_score' in input) out.min_score = Math.min(10, Math.max(0, isFinite(Number(input.min_score)) ? Math.round(Number(input.min_score)) : 6));
   if ('hour' in input) out.hour = Math.min(23, Math.max(0, isFinite(Number(input.hour)) ? Math.round(Number(input.hour)) : 8));
+  if ('send_when_empty' in input) out.send_when_empty = input.send_when_empty !== false && input.send_when_empty !== 'false';
   if ('sources' in input) { out.sources = {}; Object.keys(DEFAULTS.sources).forEach(function (k) { out.sources[k] = input.sources[k] !== false; }); }
   return out;
 }
 
-function apiSaveKey(key) {
+/** Saves an AI key after testing it. provider is 'gemini' (main) or 'cohere' (optional backup). */
+function apiSaveKey(key, provider) {
+  var p = provider === 'cohere' ? 'COHERE_KEY' : 'GEMINI_KEY', test = provider === 'cohere' ? testCohere_ : testGemini_;
   key = String(key || '').trim();
-  if (!key) { props_().deleteProperty('GEMINI_KEY'); return { ok: true, keySaved: false }; }
-  var test = testGemini_(key);
-  if (!test.ok) return { ok: false, message: test.message };
-  props_().setProperty('GEMINI_KEY', key);
-  return { ok: true, keySaved: true, message: test.message };
+  if (!key) { props_().deleteProperty(p); return { ok: true, keySaved: false }; }
+  var result = test(key);
+  if (!result.ok) return { ok: false, message: result.message };
+  props_().setProperty(p, key);
+  return { ok: true, keySaved: true, message: result.message };
 }
 
-function apiTestKey() {
-  var key = props_().getProperty('GEMINI_KEY');
+function apiTestKey(provider) {
+  var key = props_().getProperty(provider === 'cohere' ? 'COHERE_KEY' : 'GEMINI_KEY');
   if (!key) return { ok: false, message: 'No key saved yet.' };
-  return testGemini_(key);
+  return provider === 'cohere' ? testCohere_(key) : testGemini_(key);
 }
 
 function apiSetSchedule(on) {
   var id = store_(), s = readSettings_(id);
   if (on) {
     var problems = CORE.validateSettings(s);
-    if (!props_().getProperty('GEMINI_KEY')) problems.push('Save your AI key first.');
+    if (!props_().getProperty('GEMINI_KEY') && !props_().getProperty('COHERE_KEY')) problems.push('Save your AI key first.');
     if (problems.length) return { ok: false, problems: problems };
     installTrigger_(s.hour);
   } else {
@@ -198,13 +210,13 @@ function apiSetSchedule(on) {
 }
 
 function apiSetVerdict(key, verdict, note) {
-  var allowed = ['', 'Relevant', 'Not relevant', 'Applying', 'Applied'];
-  if (allowed.indexOf(verdict) === -1) throw new Error('Unknown verdict');
+  if (VERDICTS.indexOf(verdict) === -1) throw new Error('Unknown verdict');
   var id = store_();
   var keys = read_(id, TABS.log + '!L2:L');
   for (var i = 0; i < keys.length; i++) {
     if (keys[i][0] === key) {
-      write_(id, TABS.log + '!J' + (i + 2) + ':K' + (i + 2), [[verdict, String(note || '').slice(0, 300)]]);
+      if (note) write_(id, TABS.log + '!J' + (i + 2) + ':K' + (i + 2), [[verdict, String(note).slice(0, 300)]]);
+      else write_(id, TABS.log + '!J' + (i + 2), [[verdict]]);   // keeps any note typed in the sheet
       return { ok: true };
     }
   }
@@ -233,12 +245,16 @@ function installTrigger_(hour) {
   ScriptApp.newTrigger('dailyRun').timeBased().everyDays(1).atHour(hour).nearMinute(5).inTimezone('Asia/Dhaka').create();
 }
 
-function dailyRun() { run_({ manual: false }); }
+/** The morning trigger. A run that can't start throws, so Google emails the account owner about it. */
+function dailyRun() {
+  var r = run_({ manual: false });
+  if (r && r.ok === false && !r.busy) throw new Error('TenderScreener could not scan: ' + (r.problems || []).join(' '));
+}
 
 /** One run at a time per account, so a manual scan and the morning run never email twice. */
 function run_(opts) {
   var lock = LockService.getUserLock();
-  if (!lock.tryLock(1000)) return { ok: false, problems: ['A scan is already running. Try again in a few minutes.'] };
+  if (!lock.tryLock(1000)) return { ok: false, busy: true, problems: ['A scan is already running. Try again in a few minutes.'] };
   try { return scan_(opts); } finally { lock.releaseLock(); }
 }
 
@@ -276,7 +292,7 @@ function scan_(opts) {
 
   var scored = scoreAll_(s, candidates.slice(0, MAX_AI_ITEMS), feedback_(id), started + RUN_BUDGET_MS);
   var picked = CORE.applyVerdicts(candidates, scored.verdicts, s.min_score);
-  var capped = candidates.length > MAX_AI_ITEMS && props_().getProperty('GEMINI_KEY');
+  var capped = candidates.length > MAX_AI_ITEMS && (props_().getProperty('GEMINI_KEY') || props_().getProperty('COHERE_KEY'));
   var note = [feed.note, scored.note, capped ? 'Only the first ' + MAX_AI_ITEMS + ' keyword matches were sent to the AI; the rest are listed unscored.' : '']
     .filter(Boolean).join(' ');
   var failed = portals.filter(function (p) { return !p.ok; }).length;
@@ -304,7 +320,7 @@ function scan_(opts) {
   var slim = function (m) { return { key: m.key, title: m.title, org: m.org, country: m.country, portal: m.portal, url: m.url,
     deadline: m.deadline, score: m.score == null ? null : m.score, fit_category: m.fit_category || '', reason: m.reason || '' }; };
   var digest = { sent: runIso, subject: subject, matches: picked.matches.map(slim), unscored: picked.unscored.map(slim),
-                 portals: portals, read: notices.length, fresh: fresh.length, candidates: candidates.length, note: note, manual: !!opts.manual, fp: fp };
+                 portals: portals, read: notices.length, fresh: fresh.length, candidates: candidates.length, note: note, manual: !!opts.manual, fp: fp, emailed: !!send };
   append_(id, TABS.digests + '!A:E', [[runIso, subject, picked.matches.length, notices.length, fitCell_(digest)]]);
   append_(id, TABS.log + '!A:L', picked.matches.concat(picked.unscored).map(function (m) {
     return [runIso, m.score == null ? 'unscored' : m.score, m.title, m.org, m.country, m.deadline || '', m.url, m.reason || '', m.portal || m.source, '', '', m.key];
@@ -376,31 +392,80 @@ function testGemini_(key) {
   return { ok: false, message: 'Gemini did not answer (' + code + '). Try again in a few minutes.' };
 }
 
+// ------------------------------------------------------------------ Cohere (optional backup, the company's own key)
+
+var COHERE_URL = 'https://api.cohere.com/v2/chat';
+var COHERE_MODEL = 'command-a-03-2025';
+
+function cohere_(key, prompt) {
+  return UrlFetchApp.fetch(COHERE_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + key },
+    payload: JSON.stringify({ model: COHERE_MODEL, messages: [{ role: 'user', content: prompt }],
+                              response_format: { type: 'json_object' }, temperature: 0.1 }) });
+}
+
+function testCohere_(key) {
+  var t = Date.now(), code;
+  try { code = cohere_(key, 'Reply with {"ok": true}').getResponseCode(); }
+  catch (e) { return { ok: false, message: 'Could not reach Cohere just now. Try again in a minute.' }; }
+  if (code === 200) return { ok: true, message: 'Backup key works. Cohere answered in ' + ((Date.now() - t) / 1000).toFixed(1) + ' s.' };
+  if (code === 401 || code === 403) return { ok: false, message: 'Cohere refused this key. Check that you copied all of it.' };
+  if (code === 429) return { ok: false, message: 'The key works but has hit its trial limit for now. Try again later.' };
+  return { ok: false, message: 'Cohere did not answer (' + code + '). Try again in a few minutes.' };
+}
+
+/** The AI services this company has keys for, main first. Each answers with the text of its reply. */
+/** An error whose message is ours and safe to show (never a raw fetch error, which can hold a URL). */
+function safeError_(message) { var e = new Error(message); e.safe = true; return e; }
+
+function providers_() {
+  var g = props_().getProperty('GEMINI_KEY'), c = props_().getProperty('COHERE_KEY'), out = [];
+  if (g) out.push({ name: 'Gemini', failures: 0, ask: function (prompt) {
+    var res = gemini_(g, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } });
+    var code = res.getResponseCode();
+    if (code !== 200) throw safeError_(code === 429 ? 'Gemini\'s free limit was reached' : 'Gemini answered ' + code);
+    return JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
+  } });
+  if (c) out.push({ name: 'Cohere', failures: 0, ask: function (prompt) {
+    var res = cohere_(c, prompt), code = res.getResponseCode();
+    if (code !== 200) throw safeError_(code === 429 ? 'Cohere\'s trial limit was reached' : 'Cohere answered ' + code);
+    return (JSON.parse(res.getContentText()).message.content || []).map(function (p) { return p.text || ''; }).join('');
+  } });
+  return out;
+}
+
+/** Scores in batches: the main AI first, the backup when it fails; a service that fails twice is dropped for the run. */
 function scoreAll_(s, candidates, feedback, deadline) {
-  var key = props_().getProperty('GEMINI_KEY');
-  if (!key) return { verdicts: [], note: 'No AI key saved, so matches are listed unscored.' };
-  var verdicts = [], failures = 0, note = '';
-  var all = CORE.batches(candidates), done = 0;
+  var providers = providers_();
+  if (!providers.length) return { verdicts: [], note: 'No AI key saved, so matches are listed unscored.' };
+  var verdicts = [], notes = [], all = CORE.batches(candidates), done = 0, unscoredBatches = 0;
   all.forEach(function (batch, i) {
-    if (failures >= 2) return;   // stop calling a provider that keeps failing; the rest stay unscored
+    var live = providers.filter(function (p) { return p.failures < 2; });
+    if (!live.length) { unscoredBatches++; return; }
     if (Date.now() + GEMINI_GAP_MS > deadline) return;   // out of time for this run: the rest stay unscored
     if (i > 0) Utilities.sleep(GEMINI_GAP_MS);
     done++;
-    var why = 'Gemini did not answer';
-    try {
-      var res = gemini_(key, { contents: [{ parts: [{ text: CORE.buildPrompt(s, feedback, batch) }] }],
-                               generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } });
-      var code = res.getResponseCode();
-      if (code !== 200) { why = code === 429 ? 'the free AI limit was reached' : 'Gemini answered ' + code; throw new Error(why); }
-      why = 'Gemini\'s answer could not be read';
-      var text = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
-      verdicts = verdicts.concat(CORE.parseVerdicts(text));
-    } catch (e) {
-      failures++;
-      note = 'AI scoring failed for part of the list (' + why + '); those notices are listed unscored.';
-    }
+    var prompt = CORE.buildPrompt(s, feedback, batch);
+    var scored = live.some(function (p) {
+      if (Date.now() > deadline) return false;   // a fallback call can take a minute; the run must end well inside six
+      try {
+        var text = p.ask(prompt), got;
+        try { got = CORE.parseVerdicts(text); } catch (e) { throw safeError_(p.name + '\'s answer could not be read'); }
+        if (!got.length) throw safeError_(p.name + ' returned no scores');
+        verdicts = verdicts.concat(got);
+        return true;
+      } catch (e) {
+        p.failures++;
+        var why = e && e.safe ? e.message : p.name + ' did not answer';
+        if (notes.indexOf(why) === -1) notes.push(why);   // never the raw error: it can hold a URL
+        return false;
+      }
+    });
+    if (!scored) unscoredBatches++;
   });
-  if (done < all.length && failures < 2) note = [note, 'There were too many notices to score in one run; the rest are listed unscored.'].filter(Boolean).join(' ');
+  var note = unscoredBatches ? 'AI scoring failed for part of the list (' + notes.join('; ') + '); those notices are listed unscored.'
+    : (notes.length && providers.length > 1 ? 'The main AI failed for part of the list (' + notes.join('; ') + '), so the backup scored it.' : '');
+  if (done + unscoredBatches < all.length) note = [note, 'There were too many notices to score in one run; the rest are listed unscored.'].filter(Boolean).join(' ');
   return { verdicts: verdicts, note: note };
 }
 

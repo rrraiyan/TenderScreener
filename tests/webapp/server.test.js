@@ -24,6 +24,11 @@ const ok = (verdicts) => (prompt) => {
   const keys = [...prompt.matchAll(/^key: (.+)$/gm)].map((m) => m[1]);
   return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ verdicts: keys.map((k) => verdicts[k]).filter(Boolean) }) }] } }] }) };
 };
+// a Gemini stand-in that scores every notice it is sent
+const okAll = (score) => (prompt) => {
+  const keys = [...prompt.matchAll(/^key: (.+)$/gm)].map((m) => m[1]);
+  return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ verdicts: keys.map((k) => ({ key: k, score, deliverable: true, reason: 'r' })) }) }] } }] }) };
+};
 const VERDICTS = {
   'undp:1': { key: 'undp:1', score: 8, fit_category: 'Training', deliverable: true, reason: 'Core training work.' },
   'egp:3': { key: 'egp:3', score: 9, fit_category: 'LMS', deliverable: true, reason: 'An LMS with training.' },
@@ -160,13 +165,13 @@ test('past the AI cap, the rest are listed unscored, most keyword hits first', (
   const many = Array.from({ length: 130 }, (_, i) => ({ key: 'egp:' + i, source: 'egp', portal: 'e-GP', url: 'https://egp.example/' + i, org: 'O', country: 'Bangladesh',
     title: i >= 125 ? 'LMS training ' + i : 'Training ' + i }));
   let sent = [];
-  const g = setUp({ feed: feed({ notices: many }), gemini: (prompt) => { sent = sent.concat([...prompt.matchAll(/^key: (.+)$/gm)].map((m) => m[1])); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"verdicts":[]}' }] } }] }) }; } });
+  const g = setUp({ feed: feed({ notices: many }), gemini: (prompt) => { const keys = [...prompt.matchAll(/^key: (.+)$/gm)].map((m) => m[1]); sent = sent.concat(keys); return okAll(2)(prompt); } });
   sent = [];
   const r = g.apiRunNow();
   assert.equal(sent.length, 120);
   assert.deepEqual(plain(sent.slice(0, 5)), ['egp:125', 'egp:126', 'egp:127', 'egp:128', 'egp:129'], 'two keyword hits go first');
   assert.equal(r.state.digests[0].candidates, 130);
-  assert.match(g.state.mail[0].subject, /\+ 130 to review/, 'nothing is dropped');
+  assert.match(g.state.mail[0].subject, /\+ 10 to review/, 'the 10 past the cap are listed, not dropped');
   assert.match(r.state.digests[0].note, /Only the first 120/);
 });
 
@@ -235,11 +240,12 @@ test('without a working AI the keyword matches still go out, marked unscored', (
   assert.equal(r.result.matches, 0);
   assert.match(g.state.mail[0].subject, /0 new matches \+ 3 to review/);
   assert.match(r.state.digests[0].note, /AI scoring failed/);
+  assert.match(r.state.digests[0].note, /Gemini answered 503/);
 });
 
 test('a long day stops scoring before Google\'s six-minute limit', () => {
   const many = Array.from({ length: 120 }, (_, i) => ({ key: 'egp:' + (100 + i), source: 'egp', portal: 'e-GP', title: 'Training ' + i, url: 'https://egp.example/' + i, org: 'O', country: 'Bangladesh' }));
-  const g = setUp({ feed: feed({ notices: many }), geminiMs: 20000 });
+  const g = setUp({ feed: feed({ notices: many }), geminiMs: 20000, gemini: okAll(3) });
   const start = g.state.clock;
   const r = g.apiRunNow();
   assert.ok(g.state.clock - start < 300000, 'finished well inside six minutes');
@@ -359,4 +365,117 @@ test('odd values typed in the sheet are kept in range', () => {
   assert.equal(s.hour, 23);
   assert.equal(s.min_score, 6);
   assert.equal(g.apiSetSchedule(true).ok, true);
+});
+
+const cohereOk = (verdicts) => (prompt) => {
+  const keys = [...prompt.matchAll(/^key: (.+)$/gm)].map((m) => m[1]);
+  return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ message: { content: [{ type: 'text', text: JSON.stringify({ verdicts: keys.map((k) => verdicts[k]).filter(Boolean) }) }] } }) };
+};
+
+test('the optional Cohere key scores what Gemini could not', () => {
+  const g = load({ feed: feed(), gemini: () => ({ getResponseCode: () => 429, getContentText: () => '' }), cohere: cohereOk(VERDICTS) });
+  g.apiSaveSettings(SETTINGS);
+  assert.equal(g.apiSaveKey('wrong', 'gemini').ok, false, 'Gemini is over its limit, so its key is not saved');
+  const saved = g.apiSaveKey('co-key', 'cohere');
+  assert.equal(saved.ok, true);
+  assert.match(saved.message, /Backup key works/);
+  assert.equal(g.state.user.COHERE_KEY, 'co-key');
+  g.state.user.GEMINI_KEY = 'AIza-over-limit';
+  const r = g.apiRunNow();
+  assert.equal(r.result.matches, 2, 'the backup scored the batch');
+  assert.match(r.state.digests[0].note, /backup scored it/);
+  const s = g.apiGetState();
+  assert.equal(s.backupKeySaved, true);
+  assert.doesNotMatch(JSON.stringify(s), /co-key/);
+  const call = g.state.fetches.find((f) => f.url.includes('api.cohere.com'));
+  assert.equal(call.headers.Authorization, 'Bearer co-key');
+});
+
+test('with both AIs failing, the matches still go out unscored', () => {
+  const down = () => ({ getResponseCode: () => 503, getContentText: () => '' });
+  const g = setUp({ gemini: ok(VERDICTS), cohere: down });
+  g.state.user.COHERE_KEY = 'co-key';
+  g.UrlFetchApp.fetch = ((orig) => (url, opts) => (url.includes('generativelanguage') ? down() : orig(url, opts)))(g.UrlFetchApp.fetch);
+  const r = g.apiRunNow();
+  assert.match(g.state.mail[0].subject, /\+ 3 to review/);
+  assert.match(r.state.digests[0].note, /Gemini answered 503; Cohere answered 503/);
+});
+
+test('the new sheet gets a verdict drop-down like the self-hosted control panel', () => {
+  const g = load({ feed: feed() });
+  g.apiGetState();
+  const rule = g.state.batchUpdates[0].requests[0].setDataValidation;
+  assert.equal(rule.range.sheetId, 101, 'the Opportunities tab');
+  assert.equal(rule.range.startColumnIndex, 9, 'column J, Your verdict');
+  assert.deepEqual(plain(rule.rule.condition.values.map((v) => v.userEnteredValue)), ['Relevant', 'Not relevant', 'Applying', 'Applied']);
+});
+
+test('the empty-day email can be turned off from the dashboard', () => {
+  const g = setUp({ feed: feed({ notices: [], portals: [{ name: 'undp', label: 'UNDP', ok: true, scanned: 4, error: '' }] }) });
+  assert.equal(g.apiSaveSettings({ send_when_empty: false }).state.settings.send_when_empty, false);
+  g.dailyRun();
+  assert.equal(g.state.mail.length, 0);
+  assert.equal(g.apiGetState().digests[0].emailed, false, 'the dashboard can say no email went out');
+  g.apiSaveSettings({ send_when_empty: true });
+  g.dailyRun();
+  assert.equal(g.state.mail.length, 1);
+  assert.equal(g.apiGetState().digests[0].emailed, true);
+});
+
+test('a morning run that cannot start fails loudly, so Google emails the owner', () => {
+  const g = setUp();
+  g.apiSaveSettings({ recipients: [] });
+  assert.throws(() => g.dailyRun(), /could not scan/);
+  assert.equal(g.state.mail.length, 0);
+});
+
+test('portal counts from the feed are drawn as numbers only', () => {
+  const g = setUp({ feed: feed({ portals: [{ name: 'undp', label: 'UNDP', ok: true, scanned: '<img src=x onerror=alert(1)>', error: '' }] }) });
+  g.apiRunNow();
+  assert.doesNotMatch(g.state.mail[0].htmlBody, /<img src=x/);
+});
+
+test('Applied is a verdict too', () => {
+  const g = setUp();
+  g.apiRunNow();
+  assert.equal(g.apiSetVerdict('undp:1', 'Applied').ok, true);
+  assert.equal(g.apiGetState().verdicts['undp:1'], 'Applied');
+});
+
+test('pressing a verdict in the dashboard keeps a note typed in the sheet', () => {
+  const g = setUp();
+  g.apiRunNow();
+  const log = g.state.books.sheet1.Opportunities;
+  const row = log.findIndex((r) => r[11] === 'undp:1');
+  log[row][10] = 'Partner with a local firm';
+  assert.equal(g.apiSetVerdict('undp:1', 'Applying').ok, true);
+  assert.equal(log[row][9], 'Applying');
+  assert.equal(log[row][10], 'Partner with a local firm');
+});
+
+test('an empty answer counts as a failure, so the backup gets the batch', () => {
+  const empty = () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"verdicts": []}' }] } }] }) });
+  const g = setUp({ gemini: ok(VERDICTS), cohere: cohereOk(VERDICTS) });
+  g.state.user.COHERE_KEY = 'co-key';
+  g.UrlFetchApp.fetch = ((orig) => (url, opts) => (url.includes('generativelanguage') ? empty() : orig(url, opts)))(g.UrlFetchApp.fetch);
+  const r = g.apiRunNow();
+  assert.equal(r.result.matches, 2);
+  assert.match(r.state.digests[0].note, /Gemini returned no scores/);
+});
+
+test('a slow day never starts a backup call past the run budget', () => {
+  const many = Array.from({ length: 120 }, (_, i) => ({ key: 'egp:' + (300 + i), source: 'egp', portal: 'e-GP', title: 'Training ' + i, url: 'https://egp.example/' + i, org: 'O', country: 'Bangladesh' }));
+  const g = setUp({ feed: feed({ notices: many }), geminiMs: 60000, cohere: cohereOk({}) });
+  g.state.user.COHERE_KEY = 'co-key';
+  g.UrlFetchApp.fetch = ((orig) => (url, opts) => { if (url.includes('generativelanguage')) { g.state.clock += 60000; return { getResponseCode: () => 504, getContentText: () => '' }; } return orig(url, opts); })(g.UrlFetchApp.fetch);
+  const start = g.state.clock;
+  g.apiRunNow();
+  assert.ok(g.state.clock - start < 330000, 'ended at ' + (g.state.clock - start) / 1000 + ' s');
+});
+
+test('a failed drop-down never blocks the first sign-in', () => {
+  const g = load({ feed: feed() });
+  g.Sheets.Spreadsheets.batchUpdate = () => { throw new Error('Quota exceeded'); };
+  assert.match(g.apiGetState().sheetUrl, /sheet1/);
+  assert.equal(g.state.user.SHEET_ID, 'sheet1');
 });

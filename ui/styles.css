@@ -121,7 +121,10 @@ button,input,textarea,select{font:inherit;color:inherit}
 .portals legend{font-weight:600;font-size:15px;padding:0;margin-bottom:12px}
 .portal-picks{display:flex;flex-wrap:wrap;gap:10px}
 .pick{display:inline-flex;gap:10px;align-items:center;min-height:44px;padding:0 14px;border:1px solid #D6D6D2;font-size:15px;cursor:pointer}
-.pick input{width:18px;height:18px;accent-color:var(--accent);margin:0}
+.pick input{width:18px;height:18px;accent-color:var(--accent);margin:0;flex:none}
+.pick.wide{padding:10px 14px;align-self:flex-start}
+.key-block{display:flex;flex-direction:column;gap:12px}
+.key-block+.key-block{padding-top:22px;border-top:1px solid var(--rule)}
 .save-row{gap:16px}
 .switch{display:inline-flex;align-items:center;gap:12px;min-height:44px;border:0;background:none;cursor:pointer;font-weight:600;font-size:15px;padding:0;align-self:flex-start}
 .switch i{width:48px;height:28px;background:#E6E6E3;position:relative;flex:none;border-radius:14px}
@@ -183,3 +186,14 @@ h1.title{margin:6px 0 0;font:800 clamp(30px,6vw,52px)/1.05 var(--body);letter-sp
   .item{gap:14px}.score{width:40px}.score b{font-size:28px}
 }
 @media (prefers-reduced-motion:reduce){.rise,.bar>i,.skeleton{animation:none}.switch i::after{transition:none}}
+.sheet{margin-top:18px;max-width:100%;overflow-x:auto;border:1px solid #C9C9C4;background:#fff;font:400 13px/1.4 var(--body)}
+.sheet table{border-collapse:collapse;table-layout:fixed;width:1130px}
+.sheet th,.sheet td{border:1px solid #E1E1DC;padding:5px 8px;text-align:left;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet th{background:#F3F3F0;font-weight:600}
+.sheet col.c-date,.sheet col.c-dead{width:96px}.sheet col.c-score{width:58px}.sheet col.c-title{width:300px}.sheet col.c-org{width:190px}.sheet col.c-portal{width:110px}.sheet col.c-v{width:110px}.sheet col.c-notes{width:170px}.sheet col.rn{width:36px}
+.sheet .rn{background:#F3F3F0;color:var(--muted);text-align:center;font:500 12px var(--mono)}
+.sheet td:nth-child(3){text-align:right;font-family:var(--mono)}
+.sheet .pickcell{position:relative;padding-right:22px}.sheet .pickcell i{position:absolute;right:7px;top:5px;font-style:normal;color:var(--muted)}
+.sheet-tabs{display:flex;gap:2px;overflow-x:auto;border:1px solid #C9C9C4;border-top:0;background:#F3F3F0;font:500 12px var(--body)}
+.sheet-tabs span{padding:7px 14px;color:var(--muted);white-space:nowrap}.sheet-tabs .on{background:#fff;color:var(--accent);border-bottom:2px solid var(--accent)}
+.sheet-tabs+.small{margin-top:10px}

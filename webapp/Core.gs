@@ -203,7 +203,7 @@ var CORE = (function () {
   function digestHtml(name, matches, unscored, portals, runIso, offsetHours, note) {
     var brief = briefing(matches, runIso, offsetHours);
     var rows = (portals || []).map(function (p) {
-      var status = p.ok ? '<span style="color:#0b6b3a">✔</span> ' + p.scanned + ' read'
+      var status = p.ok ? '<span style="color:#0b6b3a">✔</span> ' + (Number(p.scanned) || 0) + ' read'
                         : '<span style="color:#b00020">✖ didn\'t answer</span> ' + escapeHtml(String(p.error || '').slice(0, 160));
       return '<tr><td style="padding:2px 12px 2px 0">' + escapeHtml(p.label) + '</td><td>' + status + '</td></tr>';
     }).join('');

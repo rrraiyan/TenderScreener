@@ -30,10 +30,10 @@
     return {
       getState: function () { return call('apiGetState'); },
       saveSettings: function (s) { return call('apiSaveSettings', s); },
-      saveKey: function (k) { return call('apiSaveKey', k); },
-      testKey: function () { return call('apiTestKey'); },
+      saveKey: function (k, provider) { return call('apiSaveKey', k, provider); },
+      testKey: function (provider) { return call('apiTestKey', provider); },
       setSchedule: function (on) { return call('apiSetSchedule', on); },
-      setVerdict: function (key, v) { return call('apiSetVerdict', key, v, ''); },
+      setVerdict: function (key, v) { return call('apiSetVerdict', key, v); },
       runNow: function () { return call('apiRunNow'); }
     };
   }
@@ -45,7 +45,7 @@
       getState: function () { return delay(JSON.parse(JSON.stringify(d)), 50); },
       saveSettings: function (s) { Object.assign(d.settings, s); return delay({ ok: true, problems: CORE.validateSettings(d.settings), state: JSON.parse(JSON.stringify(d)), demo: true }); },
       saveKey: function () { return delay({ ok: true, keySaved: true, message: 'Key works. In the demo nothing is saved.' }, 600); },
-      testKey: function () { return delay({ ok: true, message: 'Key works. Gemini answered in 1.2 s (demo).' }, 700); },
+      testKey: function (provider) { return delay({ ok: true, message: provider === 'cohere' ? 'Backup key works. Cohere answered in 2.4 s (demo).' : 'Key works. Gemini answered in 1.2 s (demo).' }, 700); },
       setSchedule: function (on) { d.scheduled = !!on; return delay({ ok: true, state: JSON.parse(JSON.stringify(d)) }); },
       setVerdict: function (key, v) { d.verdicts[key] = v; return delay({ ok: true }, 120); },
       runNow: function () { return delay({ ok: true, result: { demo: true }, state: JSON.parse(JSON.stringify(d)) }, 3600); }
@@ -101,7 +101,7 @@
   function matchRow(m, withReason, compact) {
     var v = ui.data.verdicts[m.key] || '';
     var chips = compact ? '' : '<div class="verdicts" role="group" aria-label="Your verdict">' +
-      ['Relevant', 'Not relevant', 'Applying'].map(function (x) {
+      ['Relevant', 'Not relevant', 'Applying', 'Applied'].map(function (x) {
         return '<button type="button" class="chip" data-act="verdict" data-key="' + esc(m.key) + '" data-v="' + esc(x) + '" aria-pressed="' + (v === x) + '">' + x + '</button>';
       }).join('') + '</div>';
     return '<article class="item rise">' + scoreBox(m) + '<div class="item-body">' +
@@ -169,7 +169,7 @@
       stat(fmt(dg.fresh), 'new since the last scan') + stat(hour, ui.data.scheduled ? 'next scan, Dhaka' : 'daily scans') + '</div>' +
       '<section class="section"><div class="section-head"><h2>Best matches today</h2>' +
       (top.length ? '<button class="btn link" data-act="tab" data-tab="matches">All open matches</button>' : '') + '</div>' +
-      (top.length ? top.map(function (m) { return matchRow(m, true, true); }).join('') : '<div class="empty"><b>Nothing worth bidding on today.</b><p class="small">Every portal was read, and the email still went out so you know the check ran.</p></div>') +
+      (top.length ? top.map(function (m) { return matchRow(m, true, true); }).join('') : '<div class="empty"><b>Nothing worth bidding on today.</b><p class="small">' + (dg.emailed === false ? 'Every portal was read. No email was sent, because emailing on days with no matches is off in Settings.' : 'Every portal was read, and the email still went out so you know the check ran.') + '</p></div>') +
       '</section><div class="pair"><section class="section"><div class="section-head"><div><h2>Matches, last 14 days</h2><p class="small">Tenders that scored ' + esc(ui.data.settings.min_score) + ' or more, per day</p></div></div>' +
       '<div class="chart" role="img" aria-label="Daily matches over the last 14 days">' + tr.map(function (x) {
         return '<div><b class="count">' + (x.n || '') + '</b><i class="' + (x.today ? 'today' : '') + '" style="height:' + Math.max(3, Math.round(x.n / max * 100)) + 'px"></i><span>' + Number(x.day.slice(8)) + '</span></div>';
@@ -195,16 +195,17 @@
     if (!ds.length) return '<div class="empty"><b>No emails yet.</b><p class="small">Your first digest appears here after the first scan.</p></div>';
     var dg = ds[Math.min(ui.digest, ds.length - 1)], s = ui.data.settings;
     ui.mail = CORE.digestHtml(s.name, dg.matches || [], dg.unscored || [], dg.portals || [], dg.sent, TZ, dg.note);
-    return '<div class="mailroom"><nav class="digest-list" aria-label="Emails sent"><div class="label">Emails sent</div>' + ds.map(function (x, i) {
+    return '<div class="mailroom"><nav class="digest-list" aria-label="Daily scans"><div class="label">Daily scans</div>' + ds.map(function (x, i) {
       var failed = (x.portals || []).filter(function (p) { return !p.ok; }).length;
       var sum = (x.matches || []).length ? (x.matches.length + ' match' + (x.matches.length === 1 ? '' : 'es') + ' · ' + fmt(x.read) + ' read') : 'Nothing worth bidding on';
       if (failed) sum += ' · ' + failed + ' portal' + (failed === 1 ? '' : 's') + " didn't answer";
+      if (x.emailed === false) sum += ' · not emailed';
       return '<button type="button" class="digest-btn" data-act="digest" data-i="' + i + '" aria-current="' + (i === ui.digest) + '"><span><b>' + esc(shortDay(x.sent)) + '</b>' + (MODE === 'demo' ? '' : ' · ' + esc(hhmm(x.sent))) + '</span>' +
         '<span class="small">' + esc(sum) + '</span></button>';
     }).join('') + '</nav><article class="mail rise"><div class="mail-head"><div><b>From</b> ' + esc(s.name) + (ui.data.email ? ' &lt;' + esc(ui.data.email) + '&gt;' : '') + '</div>' +
       '<div><b>To</b> ' + esc((s.recipients || []).join(', ')) + '</div>' +
       '<div class="mail-subject">' + esc(dg.subject) + '</div>' +
-      '<div class="small">Sent from ' + (MODE === 'demo' ? 'the company\'s own Google account' : 'your own Google account') + '</div></div>' +
+      '<div class="small">' + (dg.emailed === false ? 'Not emailed: nothing matched, and emailing on days with no matches is off' : 'Sent from ' + (MODE === 'demo' ? 'the company\'s own Google account' : 'your own Google account')) + '</div></div>' +
       (dg.truncated ? '<p class="small mail-note">This preview is shortened. The email and your sheet have every notice.</p>' : '') +
       '<div class="mail-body" aria-label="The digest email"></div></article></div>';
   }
@@ -228,11 +229,20 @@
     return '<div class="field"><label for="' + id + '">' + label + '</label>' + input + (opts.help ? '<span class="small">' + opts.help + '</span>' : '') + '</div>';
   }
 
+  function keyBlock(provider, label, saved, help) {
+    var n = ui.notes[provider] || {};
+    return '<div class="key-block">' + field('f-key-' + provider, label, '', { type: 'password', placeholder: saved ? 'Saved. Paste a new one to replace it' : '' }) +
+      (help ? '<p class="small">' + help + '</p>' : '') +
+      '<div class="row"><button type="button" class="btn ghost" data-act="savekey" data-p="' + provider + '">Save and test</button>' +
+      (saved ? '<button type="button" class="btn link" data-act="testkey" data-p="' + provider + '">Test the saved key</button>' : '') + '</div>' +
+      '<p class="note ' + (n.bad ? 'bad' : 'good') + '" role="status">' + esc(n.text || '') + '</p></div>';
+  }
+
   function settingsView() {
     var d = ui.data, s = ui.draft ? Object.assign({}, d.settings, ui.draft) : d.settings;   // keep unsaved edits across redraws
     var checks = [
       ['Company name and what you do', !!(s.company && s.about)], ['Words to look for', (s.include_keywords || []).length > 0],
-      ['Who gets the email', (s.recipients || []).length > 0], ['Your AI key', !!d.keySaved], ['Daily scans on', !!d.scheduled]];
+      ['Who gets the email', (s.recipients || []).length > 0], ['Your AI key', !!(d.keySaved || d.backupKeySaved)], ['Daily scans on', !!d.scheduled]];
     var done = checks.filter(function (c) { return c[1]; }).length;
     var portals = [['undp', 'UNDP'], ['ungm', 'UNGM'], ['egp', 'Bangladesh e-GP'], ['brac', 'BRAC e-Tender'], ['smef', 'SME Foundation']];
     // the day's feed is published at about 06:30 Dhaka (07:20 backup), so scans start from 08:00
@@ -263,18 +273,39 @@
         '<div class="grid2"><div class="field"><label for="f-min">Lowest score to email</label><select id="f-min">' + scores.map(function (n) {
           return '<option value="' + n + '"' + (Number(s.min_score) === n ? ' selected' : '') + '>' + n + ' of 10' + (n === 6 ? ' (suggested)' : '') + '</option>'; }).join('') + '</select></div>' +
         '<div class="field"><label for="f-hour">Scan time (Dhaka)</label><select id="f-hour">' + hours.map(function (n) {
-          return '<option value="' + n + '"' + (Number(s.hour) === n ? ' selected' : '') + '>' + ('0' + n).slice(-2) + ':00</option>'; }).join('') + '</select></div></div>') +
+          return '<option value="' + n + '"' + (Number(s.hour) === n ? ' selected' : '') + '>' + ('0' + n).slice(-2) + ':00</option>'; }).join('') + '</select></div></div>' +
+        '<label class="pick wide"><input type="checkbox" id="f-empty"' + (s.send_when_empty !== false ? ' checked' : '') + '>Also email on days with no matches, so you know the scan ran</label>') +
       '<div class="row save-row"><button class="btn" type="submit"' + (ui.saving ? ' disabled' : '') + '>' + (ui.saving ? 'Saving…' : 'Save sections 1 to 3') + '</button><span class="note ' + (ui.notes.saveBad ? 'bad' : 'good') + '" role="status">' + esc(ui.notes.save || '') + '</span></div></form>' +
-      part('4', 'Your AI key', 'Your own free Gemini key, from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a>. It is kept private and never shown again.',
-        field('f-key', 'Gemini API key', '', { type: 'password', placeholder: d.keySaved ? 'Saved. Paste a new one to replace it' : '' }) +
-        '<div class="row"><button type="button" class="btn ghost" data-act="savekey">Save and test</button>' + (d.keySaved ? '<button type="button" class="btn link" data-act="testkey">Test the saved key</button>' : '') + '</div>' +
-        '<p class="note ' + (ui.notes.keyBad ? 'bad' : 'good') + '" role="status">' + esc(ui.notes.key || '') + '</p>') +
+      part('4', 'Your AI key', 'Your own free Gemini key, from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Keys are kept private and never shown again.',
+        keyBlock('gemini', 'Gemini API key', d.keySaved) +
+        keyBlock('cohere', 'Backup key from Cohere (optional)', d.backupKeySaved,
+          'Used only when Gemini fails or hits its free limit. A free trial key is at <a href="https://dashboard.cohere.com/api-keys" target="_blank" rel="noopener">Cohere</a>.')) +
       part('5', 'Daily scans', 'Runs every morning from your own Google account and emails the list.',
         '<button type="button" class="switch" data-act="schedule" aria-pressed="' + !!d.scheduled + '"><i></i>' + (d.scheduled ? 'On, every morning' : 'Off') + '</button>' +
         '<p class="note ' + (ui.notes.schedBad ? 'bad' : '') + '" role="status">' + esc(ui.notes.sched || '') + '</p>') +
       '<section class="section sheet-note"><h2>Prefer a spreadsheet?</h2><p class="small">Your settings, every match and every email sent also live in a Google Sheet in your Drive.</p>' +
-      (d.sheetUrl ? '<div class="row"><a class="btn ghost" href="' + esc(d.sheetUrl) + '" target="_blank" rel="noopener">Open in Google Sheets</a></div>' : '<p class="small">In your own setup, a button here opens your sheet.</p>') +
+      (d.sheetUrl ? '<div class="row"><a class="btn ghost" href="' + esc(d.sheetUrl) + '" target="_blank" rel="noopener">Open in Google Sheets</a></div>'
+        : MODE === 'demo' ? '<div class="row"><button type="button" class="btn ghost" data-act="sheet" aria-expanded="' + !!ui.sheet + '">' + (ui.sheet ? 'Close the demo sheet' : 'Open the demo sheet') + '</button></div>' +
+          '<p class="small">In your own setup this button opens your real Google Sheet.</p>' + (ui.sheet ? sheetPreview(d) : '')
+        : '') +
       '</section></div>';
+  }
+
+  /* The demo has no real spreadsheet, so it draws a short version of the Opportunities tab. */
+  function sheetPreview(d) {
+    var seen = {}, rows = [];
+    (d.digests || []).slice().reverse().forEach(function (g) {   // the real sheet adds rows at the bottom
+      (g.matches || []).forEach(function (m) {
+        if (seen[m.key]) return; seen[m.key] = 1;
+        rows.push([CORE.localDay(g.sent, TZ), m.score, m.title, m.org, CORE.localDay(m.deadline, TZ), m.portal || '', d.verdicts[m.key] || '', '']);
+      });
+    });
+    var head = ['Date found', 'Score', 'Title', 'Organisation', 'Deadline', 'Portal', 'Your verdict', 'Notes'];
+    return '<div class="sheet" role="region" aria-label="Demo spreadsheet, Opportunities tab" tabindex="0"><table><colgroup><col class="rn"><col class="c-date"><col class="c-score"><col class="c-title"><col class="c-org"><col class="c-dead"><col class="c-portal"><col class="c-v"><col class="c-notes"></colgroup><thead><tr><th class="rn"></th>' +
+      head.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      rows.map(function (r, i) { return '<tr><td class="rn">' + (i + 2) + '</td>' + r.map(function (c, j) { return (j === 6 ? '<td class="pickcell">' + esc(c) + '<i aria-hidden="true">▾</i></td>' : '<td' + (j === 2 || j === 3 ? ' title="' + esc(c) + '"' : '') + '>' + esc(c) + '</td>'); }).join('') + '</tr>'; }).join('') +
+      '</tbody></table></div><div class="sheet-tabs" aria-hidden="true"><span>Settings</span><span class="on">Opportunities</span><span>Digests</span><span>Seen</span></div>' +
+      '<p class="small">' + rows.length + ' matches from the demo digests, in a few of the Opportunities tab\'s columns. Verdicts you press on Matches show up under Your verdict. In your own sheet you can also pick them from a drop-down and add notes.</p>';
   }
 
   function loginView() {
@@ -296,9 +327,9 @@
     return '<div class="wrap"><header class="masthead"><div class="masthead-top" style="padding-bottom:12px"><span class="brand">TenderScreener<span>.</span></span><button class="btn link" data-act="back">Back to the demo</button></div></header>' +
       '<main class="page"><section class="lead"><h1 class="headline">Set up for your company</h1><p class="lede">About five minutes, free, and everything stays in your own Google account.</p></section>' +
       '<section class="section"><ol class="steps"><li><div><b>Open the app and sign in with Google.</b><p class="small">Use the account that should send the daily email, for example your tenders inbox. Everyone at the company can share it.</p></div></li>' +
-      '<li><div><b>Allow it once.</b><p class="small">Google shows "Google hasn\'t verified this app" because this is a portfolio project. Press Advanced, then Go to TenderScreener. In your Drive it can open only the sheet it creates. It also sends the digest from your Google account and connects to the tender feed and Gemini.</p></div></li>' +
+      '<li><div><b>Allow it once.</b><p class="small">Google shows "Google hasn\'t verified this app" because this is a portfolio project. Press Advanced, then Go to TenderScreener. In your Drive it can open only the sheet it creates. It also sends the digest from your Google account and connects to the tender feed and Gemini (and Cohere, if you add a backup key).</p></div></li>' +
       '<li><div><b>Describe your company and what to look for.</b><p class="small">A few sentences and some keywords, in the dashboard. No spreadsheet needed.</p></div></li>' +
-      '<li><div><b>Paste a free Gemini key and switch on daily scans.</b><p class="small">Get the key at Google AI Studio. Press Scan now to see your first digest right away.</p></div></li></ol>' +
+      '<li><div><b>Paste a free Gemini key and switch on daily scans.</b><p class="small">Get the key at Google AI Studio. A free Cohere key can be added as a backup. Press Scan now to see your first digest right away.</p></div></li></ol>' +
       '<div class="row">' + (url ? '<a class="btn" href="' + esc(url) + '" target="_blank" rel="noopener">Open TenderScreener</a>' : '<a class="btn" href="https://github.com/rrraiyan/TenderScreener/tree/main/webapp" target="_blank" rel="noopener">Read the setup guide on GitHub</a>') + '</div>' +
       '<p class="small">Prefer to run your own copy on GitHub? The repository README explains the self-hosted setup with GitHub Actions and Google Sheets.</p></section></main></div>';
   }
@@ -334,7 +365,8 @@
       company: v('f-company').trim(), delivery: v('f-delivery').trim(), about: v('f-about').trim(),
       services: v('f-services').split('\n').map(function (l) { var i = l.indexOf(':'); return l.trim() ? { name: (i > -1 ? l.slice(0, i) : l).trim(), description: i > -1 ? l.slice(i + 1).trim() : '' } : null; }).filter(Boolean),
       include_keywords: CORE.splitList(v('f-include')), exclude_keywords: CORE.splitList(v('f-exclude')), recipients: CORE.splitList(v('f-recipients')),
-      min_score: Number(v('f-min')), hour: Number(v('f-hour')), sources: sources
+      min_score: Number(v('f-min')), hour: Number(v('f-hour')), sources: sources,
+      send_when_empty: document.getElementById('f-empty') ? document.getElementById('f-empty').checked : true
     };
   }
 
@@ -381,6 +413,7 @@
     else if (act === 'setup') { ui.view = 'setup'; render(); window.scrollTo(0, 0); }
     else if (act === 'back') { ui.view = 'login'; render(); }
     else if (act === 'logout') { ui.view = 'login'; ui.tab = 'today'; ui.draft = null; render(); }
+    else if (act === 'sheet') { ui.sheet = !ui.sheet; render(); }
     else if (act === 'digest') { ui.digest = Number(el.getAttribute('data-i')); render(); }
     else if (act === 'verdict') {
       var key = el.getAttribute('data-key'), v = el.getAttribute('data-v');
@@ -415,15 +448,16 @@
       }).catch(function (err) { ui.notes.sched = err.message; ui.notes.schedBad = true; render(); });
     }
     else if (act === 'savekey' || act === 'testkey') {
-      var input = document.getElementById('f-key');
+      var prov = el.getAttribute('data-p') === 'cohere' ? 'cohere' : 'gemini';
+      var input = document.getElementById('f-key-' + prov);
       var k = input ? input.value : '';
-      if (act === 'savekey' && !k.trim()) { ui.notes.key = 'Paste a key first.'; ui.notes.keyBad = true; render(); return; }
-      ui.notes.key = 'Checking with Gemini…'; ui.notes.keyBad = false; render();
-      (act === 'savekey' ? api.saveKey(k) : api.testKey()).then(function (r) {
-        ui.notes.key = r.message || (r.ok ? 'Saved.' : 'That did not work.'); ui.notes.keyBad = !r.ok;
-        if (r.ok && act === 'savekey') ui.data.keySaved = true;
-        render();
-      }).catch(function (err) { ui.notes.key = err.message; ui.notes.keyBad = true; render(); });
+      var say = function (text, bad) { ui.notes[prov] = { text: text, bad: bad }; render(); };
+      if (act === 'savekey' && !k.trim()) { say('Paste a key first.', true); return; }
+      say('Checking with ' + (prov === 'cohere' ? 'Cohere' : 'Gemini') + '…', false);
+      (act === 'savekey' ? api.saveKey(k, prov) : api.testKey(prov)).then(function (r) {
+        if (r.ok && act === 'savekey') ui.data[prov === 'cohere' ? 'backupKeySaved' : 'keySaved'] = true;
+        say(r.message || (r.ok ? 'Saved.' : 'That did not work.'), !r.ok);
+      }).catch(function (err) { say(err.message, true); });
     }
   });
 
