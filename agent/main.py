@@ -135,7 +135,8 @@ def run(argv: list[str] | None = None) -> int:
     if failed:
         subject += f" · ⚠ {len(failed)} portal{'s' if len(failed) > 1 else ''} failed"
     note = "; ".join(filter(None, [panel_note, scorer.error])) or None
-    html = build_html(matches, unscored, reports, labels, run_at, note)
+    name = str(cfg.get("name") or "Tender Watch")
+    html = build_html(matches, unscored, reports, labels, run_at, note, name)
     text = build_text(matches, unscored, reports)
 
     should_send = bool(matches or unscored or failed or cfg.get("send_when_empty", True))
@@ -149,10 +150,10 @@ def run(argv: list[str] | None = None) -> int:
     elif should_send:
         # both raise on failure, so state is not saved and tomorrow's run retries
         if control_panel.configured():
-            result = control_panel.send(subject, html, text, [log_row(n, labels) for n in matches + unscored])
+            result = control_panel.send(subject, html, text, [log_row(n, labels) for n in matches + unscored], name)
             log.info("email sent via control panel: %s (%s)", subject, result)
         else:
-            send_email(subject, html, text, cfg.get("recipients"))
+            send_email(subject, html, text, cfg.get("recipients"), name)
             log.info("email sent via SMTP: %s", subject)
 
     all_failed = bool(reports) and all(not r.ok for r in reports)

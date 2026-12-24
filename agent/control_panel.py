@@ -1,7 +1,7 @@
 """Google Sheet control panel (see apps_script/Code.gs).
 
-The sheet's Apps Script web app gives the agent its settings and sends the digest from a
-BuildNation Google account, so no mailbox password is stored anywhere. Env:
+The sheet's Apps Script web app gives the agent its settings and sends the digest from the
+organisation's Google account, so no mailbox password is stored anywhere. Env:
 APPS_SCRIPT_URL (web app URL) and APPS_SCRIPT_TOKEN (secret printed by setup()).
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ import requests
 log = logging.getLogger(__name__)
 
 # Settings the sheet may override; anything else stays as in config/profile.yaml.
-SHEET_KEYS = ("company_profile", "include_keywords", "exclude_keywords", "exclude_notice_types",
+SHEET_KEYS = ("name", "company_profile", "include_keywords", "exclude_keywords", "exclude_notice_types",
               "recipients", "min_score", "lookback_days", "send_when_empty", "sources", "feedback")
 
 
@@ -72,6 +72,6 @@ def load_settings(cfg: dict, cache: Path) -> tuple[dict, str | None]:
         return cfg, note + "; used config/profile.yaml defaults"
 
 
-def send(subject: str, html: str, text: str, matches: list[dict]) -> dict:
+def send(subject: str, html: str, text: str, matches: list[dict], name: str = "Tender Watch") -> dict:
     """Email the digest to the sheet's recipients and log the matches in its Opportunities tab."""
-    return _call("send", subject=subject, html=html, text=text, matches=matches)
+    return _call("send", subject=subject, html=html, text=text, matches=matches, name=name)

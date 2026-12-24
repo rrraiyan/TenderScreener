@@ -6,6 +6,7 @@ import ssl
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
+from email.utils import formataddr
 from html import escape
 
 from agent import dates
@@ -54,7 +55,7 @@ def _card(n: Notice) -> str:
 
 
 def build_html(matches: list[Notice], unscored: list[Notice], reports: list[SourceReport],
-               labels: dict[str, str], run_at: datetime, scorer_note: str | None) -> str:
+               labels: dict[str, str], run_at: datetime, scorer_note: str | None, name: str = "Tender Watch") -> str:
     sections = []
     for src, label in labels.items():
         items = sorted((n for n in matches if n.source == src), key=lambda n: (-(n.score or 0), n.deadline or run_at))
@@ -78,7 +79,7 @@ def build_html(matches: list[Notice], unscored: list[Notice], reports: list[Sour
     note = f'<p style="color:#c77700;font-size:12px">AI scoring: {escape(scorer_note)}</p>' if scorer_note else ""
 
     return f"""<!doctype html><html><body style="font-family:Segoe UI,Arial,sans-serif;max-width:760px;margin:auto;color:#111">
-<h2 style="margin-bottom:0">BuildNation Tender Watch</h2>
+<h2 style="margin-bottom:0">{escape(name)}</h2>
 <div style="color:#777">{run_at.astimezone(dates.DHAKA).strftime('%A %d %B %Y, %H:%M')} (Dhaka)</div>
 {''.join(sections)}
 <h4 style="margin:28px 0 4px;color:#555">Portal health</h4>
@@ -97,7 +98,8 @@ def build_text(matches: list[Notice], unscored: list[Notice], reports: list[Sour
     return "\n".join(lines)
 
 
-def send_email(subject: str, html: str, text: str, recipients: list[str] | None = None) -> None:
+def send_email(subject: str, html: str, text: str, recipients: list[str] | None = None,
+               name: str = "Tender Watch") -> None:
     """Alternative to the control panel: Gmail / Workspace SMTP with an App Password.
 
     Env: GMAIL_USER, GMAIL_APP_PASSWORD, and EMAIL_TO (used when no recipients are given).
@@ -107,7 +109,7 @@ def send_email(subject: str, html: str, text: str, recipients: list[str] | None 
     to = recipients or [a.strip() for a in os.environ["EMAIL_TO"].split(",") if a.strip()]
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = f"BuildNation Tender Watch <{user}>"
+    msg["From"] = formataddr((name, user))
     msg["To"] = ", ".join(to)
     msg.set_content(text)
     msg.add_alternative(html, subtype="html")

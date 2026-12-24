@@ -102,8 +102,15 @@ def test_reviewer_feedback_reaches_the_prompt():
 
         def call(self, prompt):
             seen["prompt"] = prompt
-            return [Verdict(key="egp:1", score=7, fit_category="x", deliverable_remote_or_bd=True, reason="r")]
+            return [Verdict(key="egp:1", score=7, fit_category="x", deliverable=True, reason="r")]
 
     Scorer("profile", providers=[Capture()], feedback=SHEET["feedback"]).score(
         [Notice("egp", "1", "Training", "https://x", keyword_hits=["training"])], max_items=10)
     assert "NOT RELEVANT: Supply of laptops (note: goods only)" in seen["prompt"]
+
+
+def test_sheet_name_overrides_yaml_and_reaches_the_mailer(panel, tmp_path):
+    cfg, _ = control_panel.load_settings({**DEFAULTS, "name": "Yaml Watch"}, tmp_path / "c.json")
+    assert cfg["name"] == "Yaml Watch"                          # sheet sends no name -> keep yaml
+    control_panel.send("s", "<p>h</p>", "t", [], "Acme Tender Watch")
+    assert panel[-1]["name"] == "Acme Tender Watch"

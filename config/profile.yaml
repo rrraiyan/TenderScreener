@@ -1,6 +1,11 @@
-# BuildNation Tender Watch configuration. Edit freely; changes apply on the next run.
+# Example configuration: the setup used at BuildNation. Replace it with your organisation's.
+# Edit freely; changes apply on the next run. The Google Sheet control panel, if used, overrides these values.
 
-# Sent to Gemini so it can judge fit. Describe what BuildNation does and wants to grow into.
+# Shown as the heading and sender name of the digest email.
+name: BuildNation Tender Watch
+
+# Sent to the AI so it can judge fit. Describe what the organisation does, what it wants to grow into,
+# and where it can deliver (notices outside that area are rejected).
 company_profile: |
   BuildNation is a Bangladesh-based edtech company. It designs and delivers training and learning
   solutions: learning management systems (LMS) and e-learning platforms, digital content and curriculum

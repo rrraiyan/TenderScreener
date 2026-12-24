@@ -27,7 +27,7 @@ class Verdict(BaseModel):
     key: str = Field(description="The notice key exactly as given")
     score: int = Field(ge=0, le=10, description="Fit for the company, 0 = irrelevant, 10 = perfect")
     fit_category: str = Field(description="Short label, e.g. 'LMS', 'Training', 'Consultancy', 'Not a fit'")
-    deliverable_remote_or_bd: bool = Field(description="Can be delivered remotely or within Bangladesh")
+    deliverable: bool = Field(description="Can be delivered where the company says it works")
     reason: str = Field(description="One sentence, max 25 words, why it fits or not")
 
 
@@ -37,8 +37,9 @@ PROMPT = """You screen public tenders for this company:
 
 Rules:
 - Score 0-10 for how well the company could bid as the lead or a partner. Nearby scope it could grow into counts (score 5-7).
-- deliverable_remote_or_bd is true only if the work can be done remotely/online or physically inside Bangladesh.
-  Notices marked [BANGLADESH] are already in Bangladesh. Work requiring presence in another country is false.
+- deliverable is true only if the work can be done where the company says it can deliver (see the description above;
+  if it names no place, any place counts). Work that needs presence outside that area is false.
+  Notices marked [BANGLADESH] take place in Bangladesh.
 - Goods-only supply, construction, travel, hotels, logistics and medical items score 0-2.
 - Be strict and concise. Return one verdict per notice, using its key.
 {feedback}
@@ -48,7 +49,7 @@ Notices:
 
 JSON_INSTRUCTIONS = """
 Reply with JSON only, exactly this shape:
-{"verdicts": [{"key": "...", "score": 0, "fit_category": "...", "deliverable_remote_or_bd": true, "reason": "..."}]}
+{"verdicts": [{"key": "...", "score": 0, "fit_category": "...", "deliverable": true, "reason": "..."}]}
 """
 
 
@@ -231,5 +232,5 @@ class Scorer:
                 if v:
                     n.score = v.score
                     n.fit_category = v.fit_category
-                    n.deliverable = v.deliverable_remote_or_bd
+                    n.deliverable = v.deliverable
                     n.reason = v.reason

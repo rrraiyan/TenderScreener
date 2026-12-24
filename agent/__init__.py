@@ -1,1 +1,1 @@
-"""BuildNation Tender Watch: daily tender monitoring agent."""
+"""TenderScreener: daily tender monitoring agent."""

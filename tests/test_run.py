@@ -89,3 +89,10 @@ def test_failed_scheduled_run_lets_the_backup_slot_retry(isolated, monkeypatch):
 def test_all_portals_failing_exits_nonzero(isolated, monkeypatch):
     monkeypatch.setattr(main, "REGISTRY", {"broken": Broken})
     assert main.run(["--dry-run", "--state", str(isolated / "s.json")]) == 1
+
+
+def test_digest_uses_the_configured_name(isolated, monkeypatch):
+    monkeypatch.setattr(main, "REGISTRY", {"good": Good})
+    main.run(["--dry-run", "--state", str(isolated / "seen.json")])
+    html = (isolated / "dist" / "digest.html").read_text(encoding="utf-8")
+    assert "<h2 style=\"margin-bottom:0\">BuildNation Tender Watch</h2>" in html

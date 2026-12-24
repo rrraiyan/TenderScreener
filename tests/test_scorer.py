@@ -17,7 +17,7 @@ class Fake(Provider):
         if self.fail:
             raise TimeoutError("503 high demand")
         keys = [line[5:] for line in prompt.splitlines() if line.startswith("key: ")]
-        return [Verdict(key=k, score=8, fit_category="Training", deliverable_remote_or_bd=True, reason="ok") for k in keys]
+        return [Verdict(key=k, score=8, fit_category="Training", deliverable=True, reason="ok") for k in keys]
 
 
 def notices(count):
@@ -51,6 +51,21 @@ def test_healthy_primary_leaves_no_footer_note():
 
 def test_parse_verdicts_tolerates_fences_and_bad_items():
     text = '```json\n{"verdicts": [{"key": "egp:1", "score": 7, "fit_category": "LMS", ' \
-           '"deliverable_remote_or_bd": true, "reason": "fits"}, {"key": "egp:2", "score": 99}]}\n```'
+           '"deliverable": true, "reason": "fits"}, {"key": "egp:2", "score": 99}]}\n```'
     out = parse_verdicts(text)
     assert [v.key for v in out] == ["egp:1"]
+
+
+def test_delivery_rule_follows_the_company_description():
+    seen = {}
+
+    class Capture(Fake):
+        def call(self, prompt):
+            seen["prompt"] = prompt
+            return super().call(prompt)
+
+    Scorer("Acme works only in Nepal.", providers=[Capture("Fake")]).score(notices(1), max_items=5)
+    prompt = seen["prompt"]
+    assert "Acme works only in Nepal." in prompt
+    assert "where the company says it can deliver" in prompt
+    assert "inside Bangladesh" not in prompt                    # no fixed country rule

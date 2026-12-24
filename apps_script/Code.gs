@@ -1,12 +1,12 @@
 /**
- * BuildNation Tender Watch: control panel + mailer.
+ * TenderScreener control panel + mailer.
  *
- * Paste this into Extensions → Apps Script of a Google Sheet owned by a BuildNation account.
+ * Paste this into Extensions → Apps Script of a Google Sheet owned by the organisation's Google account.
  * It does three jobs, so the agent needs no mailbox password and managers need no code:
  *   1. Holds the settings the agent uses (services, keywords, recipients, thresholds): edited in the sheet.
  *   2. Sends the daily digest email from the sheet owner's account (MailApp).
  *   3. Logs every match in the "Opportunities" tab, where reviewers mark them Relevant / Not relevant.
- *      Those marks are sent back to the AI as examples, so it learns what BuildNation wants.
+ *      Those marks are sent back to the AI as examples, so it learns what the organisation wants.
  *
  * Setup (once): run setup() from the editor, then Deploy → New deployment → Web app
  *   (Execute as: Me, Who has access: Anyone).
@@ -53,7 +53,7 @@ function doPost(e) {
 }
 
 function doGet() {
-  return ContentService.createTextOutput('BuildNation Tender Watch control panel is running.');
+  return ContentService.createTextOutput('Tender Watch control panel is running.');
 }
 
 function json_(obj) {
@@ -84,6 +84,7 @@ function readSettings_() {
   Object.keys(kv).filter(k => k.indexOf('portal_') === 0).forEach(k => { sources[k.slice(7)] = kv[k] === true; });
 
   return {
+    name: String(kv.name || '').trim(),
     company_profile: profile,
     include_keywords: col(0),
     exclude_keywords: col(1),
@@ -97,7 +98,7 @@ function readSettings_() {
   };
 }
 
-/** Latest reviewer verdicts, sent to the AI as examples of what BuildNation does and does not want. */
+/** Latest reviewer verdicts, sent to the AI as examples of what the organisation does and does not want. */
 function readFeedback_() {
   const rows = SpreadsheetApp.getActive().getSheetByName(TABS.log).getDataRange().getValues().slice(1);
   const out = [];
@@ -117,7 +118,7 @@ function sendDigest_(req) {
   const to = settings.recipients;
   if (!to.length) return { ok: false, error: 'no recipients in Settings tab' };
   MailApp.sendEmail({ to: to.join(','), subject: req.subject, htmlBody: req.html, body: req.text,
-                      name: 'BuildNation Tender Watch' });
+                      name: String(req.name || settings.name || 'Tender Watch') });
 
   const log = SpreadsheetApp.getActive().getSheetByName(TABS.log);
   const known = new Set(log.getDataRange().getValues().slice(1).map(r => r[11]));
@@ -172,22 +173,24 @@ function setup() {
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('TOKEN')) props.setProperty('TOKEN', Utilities.getUuid() + Utilities.getUuid().slice(0, 8));
 
-  tab_(ss, TABS.guide, [['BuildNation Tender Watch: control panel'], [''],
+  tab_(ss, TABS.guide, [['Tender Watch: control panel'], [''],
     ['Every morning the agent reads this sheet, checks 5 tender portals and emails matches to the recipients below.'],
-    ['Change anything here; it applies from the next run. No code needed.'], [''],
+    ['Change anything here; it applies from the next run. No code needed.'],
+    ['The starter values are an example (the setup used at BuildNation): replace them with your organisation\'s.'], [''],
     ['Settings: who gets the email, minimum AI score (0-10), which portals to check.'],
-    ['Services: what BuildNation offers or wants to grow into. Tick "Active". The AI judges fit against this list.'],
+    ['Services: what your organisation offers or wants to grow into. Tick "Active". The AI judges fit against this list.'],
     ['Keywords: a title must contain an Include word (and no Exclude word) to be considered at all.'],
     ['Opportunities: every match is logged here. Set "Your verdict" (Relevant / Not relevant): the AI learns from it.'],
     [''], ['Do not rename the tabs or the first column of Settings.']]);
 
   tab_(ss, TABS.settings, [['Setting', 'Value', 'What it does'],
     ['recipients', 'name@example.com', 'Who gets the digest. Separate several with commas.'],
+    ['name', 'BuildNation Tender Watch', 'Heading and sender name of the digest email.'],
     ['min_score', 6, 'AI score (0-10) needed to appear in the email. 7-8 = fewer, stronger leads.'],
     ['lookback_days', 2, 'Days of notices checked each run (overlap is fine: nothing is sent twice).'],
     ['send_when_empty', true, 'Send a short email even when nothing matched (proves the agent is alive).'],
     ['company_intro', 'BuildNation is a Bangladesh-based edtech company that designs and delivers training and learning solutions.', 'One or two sentences about the company, read by the AI.'],
-    ['delivery', 'It can deliver remotely/online anywhere, or in person anywhere in Bangladesh.', 'Where BuildNation can work. Notices outside this are rejected.'],
+    ['delivery', 'It can deliver remotely/online anywhere, or in person anywhere in Bangladesh.', 'Where the organisation can work. Notices outside this are rejected.'],
     ['portal_undp', true, 'UNDP (Quantum) procurement notices'],
     ['portal_ungm', true, 'UN Global Marketplace'],
     ['portal_egp', true, 'Bangladesh e-GP'],

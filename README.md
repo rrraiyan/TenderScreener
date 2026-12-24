@@ -36,7 +36,7 @@ GitHub Actions (started daily by the Google Sheet's Apps Script trigger; cron sl
 - **No-code control and a feedback loop:** a Google Sheet plus Apps Script web app serves settings, sends email from an organisational account (no stored mailbox passwords) and logs results. Reviewers' verdicts become few-shot examples in the scoring prompt. The script is marked `@OnlyCurrentDoc`, so it can reach only its own spreadsheet, and `apps_script/appsscript.json` pins its OAuth scopes.
 - **Exactly-once reporting:** a 2-day overlapping lookback plus persistent dedup means a missed run never loses notices and nothing is reported twice. State is saved only after a successful send.
 - **Real-world scraping quirks handled:** anti-forgery tokens, fixed page-size APIs, User-Agent filtering, a server with an incomplete TLS chain (fixed by bundling the missing public intermediate certificate, keeping verification on), Bangla-numeral dates and mixed time zones.
-- **Tested offline:** 30 pytest tests run against recorded real portal responses and fake LLM and email endpoints. They run before every scheduled run and in CI on Windows, macOS and Linux.
+- **Tested offline:** 33 pytest tests run against recorded real portal responses and fake LLM and email endpoints. They run before every scheduled run and in CI on Windows, macOS and Linux.
 - **Zero cost:** GitHub Actions, free LLM tiers and Google Workspace. Secrets live only in GitHub Actions secrets, and the schedule is disabled unless explicitly enabled per repository.
 
 ## Quickstart
@@ -83,7 +83,7 @@ Other options: `--source egp` runs a single portal, `--since 3` looks back 3 day
 python -m pytest -q
 ```
 
-The 30 tests are offline: portal adapters run against recorded responses in `tests/fixtures/`, and the LLM and email endpoints are faked. They take a few seconds.
+The 33 tests are offline: portal adapters run against recorded responses in `tests/fixtures/`, and the LLM and email endpoints are faked. They take a few seconds.
 
 ## Tech stack
 

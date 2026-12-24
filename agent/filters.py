@@ -22,7 +22,7 @@ def _compile(words: list[str]) -> list[tuple[str, re.Pattern]]:
 
 
 class KeywordFilter:
-    """Cheap first pass: keep notices whose title/type mention BuildNation's scope, drop clear mismatches."""
+    """Cheap first pass: keep notices whose title/type mention the organisation's scope, drop clear mismatches."""
 
     def __init__(self, include: list[str], exclude: list[str], exclude_types: list[str] | None = None) -> None:
         self.include = _compile(include)
