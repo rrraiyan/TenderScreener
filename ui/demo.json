@@ -1,0 +1,510 @@
+{
+ "now": "2026-12-23T02:10:00Z",
+ "state": {
+  "mode": "demo",
+  "email": "tenders@acme-learning.example",
+  "setupDone": true,
+  "keySaved": true,
+  "scheduled": true,
+  "sheetUrl": "",
+  "verdicts": {},
+  "settings": {
+   "company": "Acme Learning",
+   "name": "Acme Learning Tender Watch",
+   "about": "Acme Learning is a Dhaka-based learning and development consultancy. We design and deliver training and workshops, develop curricula and learning content such as e-learning courses and animated training videos, and help institutions build capacity, including in TVET and digital and AI skills. We also evaluate education and training programmes: monitoring, outcome assessments, data analysis and report writing.",
+   "delivery": "Online anywhere, or in person anywhere in Bangladesh",
+   "services": [
+    {
+     "name": "Training and workshops",
+     "description": "design and deliver training, training of trainers, seminars and workshops"
+    },
+    {
+     "name": "Learning content",
+     "description": "curricula, courses, e-learning and animated training videos"
+    },
+    {
+     "name": "Capacity development",
+     "description": "strategies and programmes for institutions, including TVET and digital skills"
+    },
+    {
+     "name": "Evaluation and research",
+     "description": "training needs assessments, programme evaluations, monitoring, outcome assessments, data analysis and report writing"
+    }
+   ],
+   "include_keywords": [
+    "training",
+    "trainer",
+    "workshop",
+    "seminar",
+    "curriculum",
+    "course",
+    "e-learning",
+    "training videos",
+    "capacity building",
+    "capacity development",
+    "TVET",
+    "vocational",
+    "skills",
+    "digital skills",
+    "AI",
+    "IT",
+    "evaluation",
+    "assessing",
+    "monitoring",
+    "data analysis",
+    "report writing",
+    "consultancy",
+    "consultant"
+   ],
+   "exclude_keywords": [
+    "hotel",
+    "catering",
+    "vehicle",
+    "fuel",
+    "construction of",
+    "civil works",
+    "furniture",
+    "medical"
+   ],
+   "exclude_notice_types": [
+    "Works"
+   ],
+   "recipients": [
+    "tenders@acme-learning.example"
+   ],
+   "min_score": 6,
+   "send_when_empty": true,
+   "hour": 8,
+   "sources": {
+    "undp": true,
+    "ungm": true,
+    "egp": true,
+    "brac": true,
+    "smef": true
+   }
+  },
+  "digests": [
+   {
+    "sent": "2026-12-23T02:01:00Z",
+    "subject": "[Tender Watch] 2 new matches · 23 Dec 2026",
+    "read": 1202,
+    "fresh": 363,
+    "matches": [
+     {
+      "key": "egp:1392763",
+      "score": 8,
+      "fit_category": "Evaluation and research",
+      "portal": "Bangladesh e-GP",
+      "country": "Bangladesh",
+      "title": "Data Processing Cum IT consultant, Data Analysis & Report Writing",
+      "org": "Bangladesh Bureau of Statistics (BBS) / Bangladesh Poverty & Livelihood Statistics Project",
+      "deadline": "2027-01-05T07:00:00Z",
+      "url": "https://www.eprocure.gov.bd/resources/common/ViewTender.jsp?id=1392763&h=t",
+      "reason": "Data processing, analysis and report writing match Acme Learning's evaluation and research work, and it can be done in Bangladesh."
+     },
+     {
+      "key": "brac:16084",
+      "score": 8,
+      "fit_category": "Evaluation and research",
+      "portal": "BRAC e-Tender",
+      "country": "Bangladesh",
+      "title": "Letter of Invitation for Consultancy Service for the Evaluation of BRAC's Career Hub: Efficacy, Job-Readiness Outcomes of Learners and Options for the Next-Generation Delivery Model [BPD/2026/RFP-3604]",
+      "org": "BRAC",
+      "deadline": "2027-01-05T08:30:00Z",
+      "url": "https://tender.brac.net/tender/tenderDetails?id=16084",
+      "reason": "Directly matches Acme Learning's programme evaluations and training needs assessments."
+     }
+    ],
+    "unscored": [],
+    "portals": [
+     {
+      "name": "undp",
+      "label": "UNDP (Quantum)",
+      "ok": true,
+      "scanned": 294
+     },
+     {
+      "name": "ungm",
+      "label": "UNGM",
+      "ok": true,
+      "scanned": 172
+     },
+     {
+      "name": "egp",
+      "label": "Bangladesh e-GP",
+      "ok": true,
+      "scanned": 700
+     },
+     {
+      "name": "brac",
+      "label": "BRAC e-Tender",
+      "ok": true,
+      "scanned": 26
+     },
+     {
+      "name": "smef",
+      "label": "SME Foundation",
+      "ok": true,
+      "scanned": 10
+     }
+    ]
+   },
+   {
+    "sent": "2026-12-21T18:16:00Z",
+    "subject": "[Tender Watch] 3 new matches · 22 Dec 2026",
+    "read": 1252,
+    "fresh": null,
+    "matches": [
+     {
+      "key": "ungm:326303",
+      "score": 8,
+      "fit_category": "Training and workshops",
+      "portal": "UNGM",
+      "country": "Multiple destinations",
+      "title": "Training Consultant - WIPO Academy IPTIs Program",
+      "org": "WIPO",
+      "deadline": "2027-01-11T15:00:00Z",
+      "url": "https://www.ungm.org/Public/Notice/326303",
+      "reason": "Training design and delivery, curriculum development and training of trainers are core Acme Learning work, and it can be done online."
+     },
+     {
+      "key": "ungm:326256",
+      "score": 7,
+      "fit_category": "Capacity development",
+      "portal": "UNGM",
+      "country": "Cambodia",
+      "title": "Call for External Collaboration Contract: Scoping and situational analysis for potential adaptation to DGTVET and associated AI applications",
+      "org": "ILO",
+      "deadline": "2026-12-31T10:00:00Z",
+      "url": "https://www.ungm.org/Public/Notice/326256",
+      "reason": "Scoping how TVET can use AI matches Acme Learning's capacity development work in TVET and AI skills, and the analysis can be done remotely."
+     },
+     {
+      "key": "ungm:326233",
+      "score": 7,
+      "fit_category": "Capacity development",
+      "portal": "UNGM",
+      "country": "Multiple destinations",
+      "title": "Cal for External Collaborators: STREAM Capacity Development Strategy and Coordination Consultant_STREAM Programme",
+      "org": "ILO",
+      "deadline": "2027-01-11T11:45:00Z",
+      "url": "https://www.ungm.org/Public/Notice/326233",
+      "reason": "A capacity development strategy and training coordination match Acme Learning's capacity development work, and it can be done remotely."
+     }
+    ],
+    "unscored": [],
+    "portals": [
+     {
+      "name": "undp",
+      "label": "UNDP (Quantum)",
+      "ok": true,
+      "scanned": 310
+     },
+     {
+      "name": "ungm",
+      "label": "UNGM",
+      "ok": true,
+      "scanned": 105
+     },
+     {
+      "name": "egp",
+      "label": "Bangladesh e-GP",
+      "ok": true,
+      "scanned": 800
+     },
+     {
+      "name": "brac",
+      "label": "BRAC e-Tender",
+      "ok": true,
+      "scanned": 27
+     },
+     {
+      "name": "smef",
+      "label": "SME Foundation",
+      "ok": true,
+      "scanned": 10
+     }
+    ]
+   },
+   {
+    "sent": "2026-12-21T02:01:00Z",
+    "subject": "[Tender Watch] 0 new matches · 21 Dec 2026",
+    "read": 887,
+    "fresh": null,
+    "matches": [],
+    "unscored": [],
+    "portals": [
+     {
+      "name": "undp",
+      "label": "UNDP (Quantum)",
+      "ok": true,
+      "scanned": 329
+     },
+     {
+      "name": "ungm",
+      "label": "UNGM",
+      "ok": true,
+      "scanned": 23
+     },
+     {
+      "name": "egp",
+      "label": "Bangladesh e-GP",
+      "ok": true,
+      "scanned": 500
+     },
+     {
+      "name": "brac",
+      "label": "BRAC e-Tender",
+      "ok": true,
+      "scanned": 25
+     },
+     {
+      "name": "smef",
+      "label": "SME Foundation",
+      "ok": true,
+      "scanned": 10
+     }
+    ]
+   },
+   {
+    "sent": "2026-12-19T02:01:00Z",
+    "subject": "[Tender Watch] 1 new match · 19 Dec 2026",
+    "read": 1189,
+    "fresh": null,
+    "matches": [
+     {
+      "key": "ungm:326130",
+      "score": 6,
+      "fit_category": "Learning content",
+      "portal": "UNGM",
+      "country": "Multiple destinations",
+      "title": "Call for External Collaborator – Development of Animated Training Videos on FPRWs and OSH Risk Assessment for ILO Vision Zero Fund",
+      "org": "ILO",
+      "deadline": "2027-01-14T22:00:00Z",
+      "url": "https://www.ungm.org/Public/Notice/326130",
+      "reason": "Animated training videos are part of Acme Learning's learning content work, and can be made remotely."
+     }
+    ],
+    "unscored": [],
+    "portals": [
+     {
+      "name": "undp",
+      "label": "UNDP (Quantum)",
+      "ok": true,
+      "scanned": 337,
+      "error": ""
+     },
+     {
+      "name": "ungm",
+      "label": "UNGM",
+      "ok": true,
+      "scanned": 213,
+      "error": ""
+     },
+     {
+      "name": "egp",
+      "label": "Bangladesh e-GP",
+      "ok": true,
+      "scanned": 600,
+      "error": ""
+     },
+     {
+      "name": "brac",
+      "label": "BRAC e-Tender",
+      "ok": true,
+      "scanned": 29,
+      "error": ""
+     },
+     {
+      "name": "smef",
+      "label": "SME Foundation",
+      "ok": true,
+      "scanned": 10,
+      "error": ""
+     }
+    ]
+   },
+   {
+    "sent": "2026-12-18T02:01:00Z",
+    "subject": "[Tender Watch] 2 new matches · 18 Dec 2026",
+    "read": 1212,
+    "fresh": null,
+    "matches": [
+     {
+      "key": "ungm:325970",
+      "score": 8,
+      "fit_category": "Training and workshops",
+      "portal": "UNGM",
+      "country": "Bangladesh",
+      "title": "Requesting Quotation for Conducting Training/Industry Seminar, GEAR, And IASW Workshop In Dhaka",
+      "org": "ILO",
+      "deadline": "2026-12-28T10:30:00Z",
+      "url": "https://www.ungm.org/Public/Notice/325970",
+      "reason": "Workshop facilitation in Dhaka aligns with Acme Learning's services and location."
+     },
+     {
+      "key": "brac:16049",
+      "score": 7,
+      "fit_category": "Evaluation and research",
+      "portal": "BRAC e-Tender",
+      "country": "Bangladesh",
+      "title": "Letter of Invitation for Consultancy Service for Assessing the Outcomes, Sustainability and Drivers of Reintegration of Returnee Migrant Workers in Bangladesh [BPD/2026/RFP-3561]",
+      "org": "BRAC",
+      "deadline": "2026-12-31T08:30:00Z",
+      "url": "https://tender.brac.net/tender/tenderDetails?id=16049",
+      "reason": "An outcomes and sustainability assessment matches Acme Learning's evaluation work in Bangladesh."
+     }
+    ],
+    "unscored": [],
+    "portals": [
+     {
+      "name": "undp",
+      "label": "UNDP (Quantum)",
+      "ok": true,
+      "scanned": 361
+     },
+     {
+      "name": "ungm",
+      "label": "UNGM",
+      "ok": true,
+      "scanned": 212
+     },
+     {
+      "name": "egp",
+      "label": "Bangladesh e-GP",
+      "ok": true,
+      "scanned": 600
+     },
+     {
+      "name": "brac",
+      "label": "BRAC e-Tender",
+      "ok": true,
+      "scanned": 29
+     },
+     {
+      "name": "smef",
+      "label": "SME Foundation",
+      "ok": true,
+      "scanned": 10
+     }
+    ]
+   },
+   {
+    "sent": "2026-12-15T20:52:00Z",
+    "subject": "[Tender Watch] 1 new match · 16 Dec 2026",
+    "read": 1553,
+    "fresh": null,
+    "matches": [
+     {
+      "key": "undp:52631",
+      "score": 8,
+      "fit_category": "Learning content",
+      "portal": "UNDP (Quantum)",
+      "country": "Sierra Leone",
+      "title": "RFP-023/26: Recruitment of a Curriculum Developer: SLCS Innovation & Skills Dev.",
+      "org": "UNDP SLE",
+      "deadline": "2026-12-23T10:00:00Z",
+      "url": "https://procurement-notices.undp.org/view_negotiation.cfm?nego_id=52631",
+      "reason": "Curriculum development is core Acme Learning work and can be delivered remotely."
+     }
+    ],
+    "unscored": [],
+    "portals": [
+     {
+      "name": "undp",
+      "label": "UNDP (Quantum)",
+      "ok": true,
+      "scanned": 369,
+      "error": ""
+     },
+     {
+      "name": "ungm",
+      "label": "UNGM",
+      "ok": true,
+      "scanned": 232,
+      "error": ""
+     },
+     {
+      "name": "egp",
+      "label": "Bangladesh e-GP",
+      "ok": true,
+      "scanned": 900,
+      "error": ""
+     },
+     {
+      "name": "brac",
+      "label": "BRAC e-Tender",
+      "ok": true,
+      "scanned": 42,
+      "error": ""
+     },
+     {
+      "name": "smef",
+      "label": "SME Foundation",
+      "ok": true,
+      "scanned": 10,
+      "error": ""
+     }
+    ]
+   },
+   {
+    "sent": "2026-12-14T18:59:00Z",
+    "subject": "[Tender Watch] 1 new match · 15 Dec 2026",
+    "read": 1449,
+    "fresh": null,
+    "matches": [
+     {
+      "key": "egp:1393333",
+      "score": 9,
+      "fit_category": "Evaluation and research",
+      "portal": "Bangladesh e-GP",
+      "country": "Bangladesh",
+      "title": "In-depth Monitoring of Establishment of IT training and incubation centers (14 Nos)-Project. (Category-B)",
+      "org": "Implementation Monitoring and Evaluation Division / Monitoring and Evaluation Sector-7",
+      "deadline": "2026-12-28T06:30:00Z",
+      "url": "https://www.eprocure.gov.bd/resources/common/ViewTender.jsp?id=1393333&h=t",
+      "reason": "Monitoring IT training centres matches Acme Learning's monitoring and evaluation of training programmes."
+     }
+    ],
+    "unscored": [],
+    "portals": [
+     {
+      "name": "undp",
+      "label": "UNDP (Quantum)",
+      "ok": true,
+      "scanned": 374,
+      "error": ""
+     },
+     {
+      "name": "ungm",
+      "label": "UNGM",
+      "ok": true,
+      "scanned": 127,
+      "error": ""
+     },
+     {
+      "name": "egp",
+      "label": "Bangladesh e-GP",
+      "ok": true,
+      "scanned": 900,
+      "error": ""
+     },
+     {
+      "name": "brac",
+      "label": "BRAC e-Tender",
+      "ok": true,
+      "scanned": 38,
+      "error": ""
+     },
+     {
+      "name": "smef",
+      "label": "SME Foundation",
+      "ok": true,
+      "scanned": 10,
+      "error": ""
+     }
+    ]
+   }
+  ]
+ }
+}

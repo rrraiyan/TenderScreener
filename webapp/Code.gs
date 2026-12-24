@@ -1,0 +1,406 @@
+/**
+ * TenderScreener web app (Google Apps Script).
+ *
+ * One deployment serves every company. It runs as the person who opens it, so each company's
+ * settings, results, schedule and emails live in that company's own Google account:
+ *   - settings, results and sent digests: a spreadsheet the app creates in their Drive
+ *     (the app can open only files it created: drive.file scope);
+ *   - the AI key: their private script storage (UserProperties), never sent back to the page;
+ *   - the daily run: a time trigger in their account; the email goes from their own Gmail.
+ * The day's public tender notices come from the feed that the repository's daily job publishes
+ * on GitHub Pages (agent/publish.py), so the app itself never scrapes a portal.
+ *
+ * Deploy: Deploy → New deployment → Web app, Execute as "User accessing the web app",
+ * Who has access "Anyone with a Google account". Setup steps: webapp/README.md.
+ */
+
+var FEED_URL_DEFAULT = 'https://rrraiyan.github.io/TenderScreener/data/notices.json';
+var TZ_OFFSET_HOURS = 6;   // digest dates in Dhaka time, like the portals
+var TABS = { settings: 'Settings', log: 'Opportunities', digests: 'Digests', seen: 'Seen' };
+var LOG_HEADERS = ['Date found', 'Score', 'Title', 'Organisation', 'Country', 'Deadline', 'Link', 'Why (AI)', 'Portal', 'Your verdict', 'Notes', 'Key'];
+var SEEN_DAYS = 21;
+var MAX_AI_ITEMS = 120;
+var RUN_BUDGET_MS = 240000;   // Apps Script stops a run at 6 minutes; no new AI call starts after 4
+var CELL_LIMIT = 49000;       // a Sheets cell holds 50,000 characters
+
+var DEFAULTS = {
+  company: '', name: '', about: '', delivery: '', services: [],
+  include_keywords: [], exclude_keywords: [],
+  exclude_notice_types: ['Works'], recipients: [], min_score: 6, send_when_empty: true, hour: 8,
+  sources: { undp: true, ungm: true, egp: true, brac: true, smef: true }
+};
+
+// ------------------------------------------------------------------ page
+
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('TenderScreener')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// ------------------------------------------------------------------ storage (a spreadsheet in the user's Drive)
+
+function props_() { return PropertiesService.getUserProperties(); }
+
+var storeId_ = null;
+
+function store_() {
+  if (storeId_) return storeId_;
+  var id = props_().getProperty('SHEET_ID');
+  if (id) {
+    try {
+      read_(id, TABS.settings + '!A1');
+      return (storeId_ = id);
+    } catch (e) {
+      if (!/not found/i.test(String(e && e.message))) throw e;
+      props_().deleteProperty('SHEET_ID');   // the sheet was deleted for good: start a new one
+    }
+  }
+  var created = Sheets.Spreadsheets.create({
+    properties: { title: 'TenderScreener: your settings and results' },
+    sheets: [TABS.settings, TABS.log, TABS.digests, TABS.seen].map(function (t) { return { properties: { title: t } }; })
+  });
+  id = created.spreadsheetId;
+  write_(id, TABS.settings + '!A1:C1', [['Setting', 'Value', 'Edit here or in the dashboard']]);
+  write_(id, TABS.log + '!A1:L1', [LOG_HEADERS]);
+  write_(id, TABS.digests + '!A1:E1', [['Sent', 'Subject', 'Matches', 'Notices read', 'Data']]);
+  write_(id, TABS.seen + '!A1:B1', [['Key', 'Last listed in the feed']]);
+  props_().setProperty('SHEET_ID', id);
+  return (storeId_ = id);
+}
+
+function read_(id, range) {
+  var r = Sheets.Spreadsheets.Values.get(id, range);
+  return r.values || [];
+}
+
+function write_(id, range, rows) {
+  Sheets.Spreadsheets.Values.update({ values: rows }, id, range, { valueInputOption: 'RAW' });
+}
+
+function append_(id, range, rows) {
+  if (!rows.length) return;
+  Sheets.Spreadsheets.Values.append({ values: rows }, id, range, { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+}
+
+var LIST_KEYS = ['include_keywords', 'exclude_keywords', 'exclude_notice_types', 'recipients'];
+
+function readSettings_(id) {
+  var s = JSON.parse(JSON.stringify(DEFAULTS));
+  read_(id, TABS.settings + '!A2:B').forEach(function (r) {
+    var k = String(r[0] || '').trim(), v = r[1] == null ? '' : String(r[1]);
+    if (!k || !Object.prototype.hasOwnProperty.call(DEFAULTS, k)) return;
+    if (LIST_KEYS.indexOf(k) !== -1) s[k] = CORE.splitList(v);
+    else if (k === 'services') s[k] = v.split('\n').map(function (line) {
+      var i = line.indexOf(':');
+      return line.trim() ? { name: (i > -1 ? line.slice(0, i) : line).trim(), description: i > -1 ? line.slice(i + 1).trim() : '' } : null;
+    }).filter(Boolean);
+    else if (k === 'sources') { try { s[k] = Object.assign({}, DEFAULTS.sources, JSON.parse(v)); } catch (e) { /* keep defaults */ } }
+    else if (k === 'min_score' || k === 'hour') {
+      var num = v.trim() !== '' && isFinite(Number(v)) ? Math.round(Number(v)) : DEFAULTS[k];
+      s[k] = Math.min(k === 'hour' ? 23 : 10, Math.max(0, num));   // the sheet can hold anything
+    }
+    else if (k === 'send_when_empty') s[k] = v.trim().toLowerCase() !== 'false';   // a typed FALSE reads back as "FALSE"
+    else s[k] = v;
+  });
+  return s;
+}
+
+/** The digest's heading and sender name: the saved one, or the company's name. */
+function digestName_(s) {
+  return s.name || (s.company ? s.company + ' Tender Watch' : 'Tender Watch');
+}
+
+function writeSettings_(id, s) {
+  var rows = Object.keys(DEFAULTS).map(function (k) {
+    var v = s[k];
+    if (LIST_KEYS.indexOf(k) !== -1) v = (v || []).join(', ');
+    else if (k === 'services') v = (v || []).map(function (x) { return x.name + (x.description ? ': ' + x.description : ''); }).join('\n');
+    else if (k === 'sources') v = JSON.stringify(v || DEFAULTS.sources);
+    return [k, v == null ? '' : String(v)];
+  });
+  write_(id, TABS.settings + '!A2:B' + (rows.length + 1), rows);
+}
+
+/** The last `n` digests, newest first, reading only those rows of the large Data column. */
+function recentDigests_(id, n) {
+  var rows = read_(id, TABS.digests + '!A2:A').length;
+  if (!rows) return [];
+  var first = Math.max(2, rows + 2 - n);
+  return read_(id, TABS.digests + '!E' + first + ':E' + (rows + 1)).reverse().map(function (r) {
+    try { return JSON.parse(r[0]); } catch (e) { return null; }
+  }).filter(Boolean);
+}
+
+// ------------------------------------------------------------------ the page's calls (google.script.run)
+
+function apiGetState() {
+  var id = store_();
+  var s = readSettings_(id);
+  var digests = recentDigests_(id, 30);
+  var verdicts = {};
+  read_(id, TABS.log + '!J2:L').forEach(function (r) { if (r[2] && r[0]) verdicts[r[2]] = r[0]; });
+  return {
+    mode: 'app', email: Session.getActiveUser().getEmail(), settings: Object.assign({}, s, { name: digestName_(s) }),
+    setupDone: CORE.validateSettings(s).length === 0 && !!props_().getProperty('GEMINI_KEY'),
+    keySaved: !!props_().getProperty('GEMINI_KEY'), scheduled: hasTrigger_(),
+    sheetUrl: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', digests: digests, verdicts: verdicts
+  };
+}
+
+function apiSaveSettings(input) {
+  var id = store_();
+  var s = Object.assign(readSettings_(id), sanitize_(input));
+  writeSettings_(id, s);
+  if (hasTrigger_()) installTrigger_(s.hour);
+  return { ok: true, problems: CORE.validateSettings(s), state: apiGetState() };
+}
+
+function sanitize_(input) {
+  var out = {};
+  ['company', 'name', 'about', 'delivery'].forEach(function (k) { if (k in input) out[k] = String(input[k] || '').slice(0, 2000); });
+  LIST_KEYS.forEach(function (k) { if (k in input) out[k] = CORE.splitList(Array.isArray(input[k]) ? input[k].join(',') : input[k]).slice(0, 200); });
+  if ('services' in input) out.services = (input.services || []).slice(0, 40).map(function (x) {
+    return { name: String(x.name || '').slice(0, 120), description: String(x.description || '').slice(0, 300) };
+  }).filter(function (x) { return x.name; });
+  if ('min_score' in input) out.min_score = Math.min(10, Math.max(0, isFinite(Number(input.min_score)) ? Math.round(Number(input.min_score)) : 6));
+  if ('hour' in input) out.hour = Math.min(23, Math.max(0, isFinite(Number(input.hour)) ? Math.round(Number(input.hour)) : 8));
+  if ('sources' in input) { out.sources = {}; Object.keys(DEFAULTS.sources).forEach(function (k) { out.sources[k] = input.sources[k] !== false; }); }
+  return out;
+}
+
+function apiSaveKey(key) {
+  key = String(key || '').trim();
+  if (!key) { props_().deleteProperty('GEMINI_KEY'); return { ok: true, keySaved: false }; }
+  var test = testGemini_(key);
+  if (!test.ok) return { ok: false, message: test.message };
+  props_().setProperty('GEMINI_KEY', key);
+  return { ok: true, keySaved: true, message: test.message };
+}
+
+function apiTestKey() {
+  var key = props_().getProperty('GEMINI_KEY');
+  if (!key) return { ok: false, message: 'No key saved yet.' };
+  return testGemini_(key);
+}
+
+function apiSetSchedule(on) {
+  var id = store_(), s = readSettings_(id);
+  if (on) {
+    var problems = CORE.validateSettings(s);
+    if (!props_().getProperty('GEMINI_KEY')) problems.push('Save your AI key first.');
+    if (problems.length) return { ok: false, problems: problems };
+    installTrigger_(s.hour);
+  } else {
+    removeTriggers_();
+  }
+  return { ok: true, state: apiGetState() };
+}
+
+function apiSetVerdict(key, verdict, note) {
+  var allowed = ['', 'Relevant', 'Not relevant', 'Applying', 'Applied'];
+  if (allowed.indexOf(verdict) === -1) throw new Error('Unknown verdict');
+  var id = store_();
+  var keys = read_(id, TABS.log + '!L2:L');
+  for (var i = 0; i < keys.length; i++) {
+    if (keys[i][0] === key) {
+      write_(id, TABS.log + '!J' + (i + 2) + ':K' + (i + 2), [[verdict, String(note || '').slice(0, 300)]]);
+      return { ok: true };
+    }
+  }
+  return { ok: false, message: 'That tender is not in your log yet.' };
+}
+
+/** "Scan now" on the page: the same run as the daily one, so a new company sees a digest at once. */
+function apiRunNow() {
+  var result = run_({ manual: true });
+  return { ok: true, result: result, state: apiGetState() };
+}
+
+// ------------------------------------------------------------------ schedule
+
+function hasTrigger_() {
+  return ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'dailyRun'; });
+}
+
+function removeTriggers_() {
+  ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'dailyRun'; })
+    .forEach(function (t) { ScriptApp.deleteTrigger(t); });
+}
+
+function installTrigger_(hour) {
+  removeTriggers_();
+  ScriptApp.newTrigger('dailyRun').timeBased().everyDays(1).atHour(hour).nearMinute(5).inTimezone('Asia/Dhaka').create();
+}
+
+function dailyRun() { run_({ manual: false }); }
+
+/** One run at a time per account, so a manual scan and the morning run never email twice. */
+function run_(opts) {
+  var lock = LockService.getUserLock();
+  if (!lock.tryLock(1000)) return { ok: false, problems: ['A scan is already running. Try again in a few minutes.'] };
+  try { return scan_(opts); } finally { lock.releaseLock(); }
+}
+
+// ------------------------------------------------------------------ the run
+
+function scan_(opts) {
+  var started = Date.now();
+  var id = store_(), s = readSettings_(id), name = digestName_(s);
+  var problems = CORE.validateSettings(s);
+  if (problems.length) return { ok: false, problems: problems };
+  var runIso = new Date().toISOString();
+
+  var feed = fetchFeed_();
+  var portals = (feed.portals || []).filter(function (p) { return s.sources[p.name] !== false; });
+  var notices = (feed.notices || []).filter(function (n) { return s.sources[n.source] !== false; });
+
+  var seenRows = read_(id, TABS.seen + '!A2:B');
+  var seen = {};
+  seenRows.forEach(function (r) { if (r[0]) seen[r[0]] = r[1]; });
+  // a UN notice can reappear on another portal on a later day under the same reference
+  var isSeen = function (n) { return seen[n.key] || (n.ref && seen['ref:' + n.ref]); };
+  var fresh = notices.filter(function (n) { return !isSeen(n); });
+  var fp = fingerprint_(s), last = recentDigests_(id, 1)[0];
+  if (opts.manual && !fresh.length && last) {
+    if (last.fp === fp) return { ok: true, matches: 0, read: notices.length, sent: false, nothingNew: true, note: feed.note || '' };
+    // the settings changed since the last scan: look at today's notices again, except those already reported
+    var reported = {};
+    read_(id, TABS.log + '!L2:L').forEach(function (r) { if (r[0]) reported[r[0]] = 1; });
+    fresh = notices.filter(function (n) { return !reported[n.key]; });
+  }
+  // the most keyword hits first; past the cap, notices are listed unscored rather than dropped
+  var candidates = CORE.keywordFilter(fresh, s).map(function (n, i) { return { n: n, i: i }; })
+    .sort(function (a, b) { return b.n.keyword_hits.length - a.n.keyword_hits.length || a.i - b.i; })
+    .map(function (x) { return x.n; });
+
+  var scored = scoreAll_(s, candidates.slice(0, MAX_AI_ITEMS), feedback_(id), started + RUN_BUDGET_MS);
+  var picked = CORE.applyVerdicts(candidates, scored.verdicts, s.min_score);
+  var capped = candidates.length > MAX_AI_ITEMS && props_().getProperty('GEMINI_KEY');
+  var note = [feed.note, scored.note, capped ? 'Only the first ' + MAX_AI_ITEMS + ' keyword matches were sent to the AI; the rest are listed unscored.' : '']
+    .filter(Boolean).join(' ');
+  var failed = portals.filter(function (p) { return !p.ok; }).length;
+
+  var subject = CORE.digestSubject(picked.matches, picked.unscored, failed, runIso, TZ_OFFSET_HOURS);
+  var html = CORE.digestHtml(name, picked.matches, picked.unscored, portals, runIso, TZ_OFFSET_HOURS, note);
+  // an old feed or a failed portal is always worth an email, so silence never hides a problem
+  var send = picked.matches.length || picked.unscored.length || failed || feed.note || s.send_when_empty;
+  if (send) {
+    MailApp.sendEmail({ to: s.recipients.join(','), subject: subject, htmlBody: html,
+                        body: CORE.briefing(picked.matches, runIso, TZ_OFFSET_HOURS).headline, name: name });
+  }
+
+  // mark notices as seen straight after the send, so a later failure can never send them twice.
+  // Notices still listed in the feed keep a fresh date, so a long-open tender is not new again later.
+  var today = CORE.localDay(runIso, TZ_OFFSET_HOURS);
+  notices.forEach(function (n) { seen[n.key] = today; if (n.ref) seen['ref:' + n.ref] = today; });
+  var keep = Object.keys(seen).filter(function (k) { return (new Date(today) - new Date(seen[k])) / 86400000 <= SEEN_DAYS; })
+    .map(function (k) { return [k, seen[k]]; });
+  // write the new list over the old one, then clear what is left below it (never an empty list in between)
+  if (keep.length) write_(id, TABS.seen + '!A2:B' + (keep.length + 1), keep);
+  Sheets.Spreadsheets.Values.clear({}, id, TABS.seen + '!A' + (keep.length + 2) + ':B');
+
+  // then remember what was sent, for the dashboard and the sheet
+  var slim = function (m) { return { key: m.key, title: m.title, org: m.org, country: m.country, portal: m.portal, url: m.url,
+    deadline: m.deadline, score: m.score == null ? null : m.score, fit_category: m.fit_category || '', reason: m.reason || '' }; };
+  var digest = { sent: runIso, subject: subject, matches: picked.matches.map(slim), unscored: picked.unscored.map(slim),
+                 portals: portals, read: notices.length, fresh: fresh.length, candidates: candidates.length, note: note, manual: !!opts.manual, fp: fp };
+  append_(id, TABS.digests + '!A:E', [[runIso, subject, picked.matches.length, notices.length, fitCell_(digest)]]);
+  append_(id, TABS.log + '!A:L', picked.matches.concat(picked.unscored).map(function (m) {
+    return [runIso, m.score == null ? 'unscored' : m.score, m.title, m.org, m.country, m.deadline || '', m.url, m.reason || '', m.portal || m.source, '', '', m.key];
+  }));
+  return { ok: true, matches: picked.matches.length, read: notices.length, sent: !!send };
+}
+
+/** A short summary of the settings that decide what matches, to tell whether they changed between scans. */
+function fingerprint_(s) {
+  var text = JSON.stringify([s.about, s.delivery, s.services, s.include_keywords, s.exclude_keywords, s.exclude_notice_types, s.sources, s.min_score]);
+  var h = 0;
+  for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return String(h);
+}
+
+/** The digest as JSON that fits one cell: unscored notices are cut first, then reasons, then matches. */
+function fitCell_(digest) {
+  var text = JSON.stringify(digest);
+  var cut = function (list) { digest.truncated = true; return list.slice(0, Math.floor(list.length / 2)); };
+  while (text.length > CELL_LIMIT && digest.unscored.length) { digest.unscored = cut(digest.unscored); text = JSON.stringify(digest); }
+  if (text.length > CELL_LIMIT) {
+    digest.matches.forEach(function (m) { m.reason = m.reason.slice(0, 80); });
+    text = JSON.stringify(digest);
+  }
+  while (text.length > CELL_LIMIT && digest.matches.length) { digest.matches = cut(digest.matches); text = JSON.stringify(digest); }
+  return text;
+}
+
+function fetchFeed_() {
+  var url = PropertiesService.getScriptProperties().getProperty('FEED_URL') || FEED_URL_DEFAULT;
+  var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+  if (res.getResponseCode() !== 200) throw new Error('The tender feed did not answer (' + res.getResponseCode() + ').');
+  var feed = JSON.parse(res.getContentText());
+  var ageHours = (Date.now() - new Date(feed.generated_at).getTime()) / 3600000;
+  if (!isFinite(ageHours)) feed.note = 'The tender feed gives no date, so it may be out of date.';
+  else if (ageHours > 36) feed.note = 'The tender feed was last updated ' + Math.round(ageHours) + ' hours ago, so today\'s notices may be missing.';
+  return feed;
+}
+
+function feedback_(id) {
+  return read_(id, TABS.log + '!C2:K').filter(function (r) { return r[7]; }).slice(-30).map(function (r) {
+    return { title: r[0], relevant: r[7] !== 'Not relevant', note: r[8] || '' };
+  });
+}
+
+// ------------------------------------------------------------------ AI scoring (the company's own Gemini key)
+
+var GEMINI_MODEL = 'gemini-flash-latest';
+var GEMINI_GAP_MS = 7000;    // stays under the free tier's per-minute limit for Flash models
+
+var GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent';
+
+/** One Gemini call. The key goes in a header, never the URL, so it cannot show up in an error or a log. */
+function gemini_(key, body) {
+  return UrlFetchApp.fetch(GEMINI_URL, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body) });
+}
+
+function testGemini_(key) {
+  var t = Date.now(), code;
+  try {
+    code = gemini_(key, { contents: [{ parts: [{ text: 'Reply with the word ok.' }] }] }).getResponseCode();
+  } catch (e) {
+    return { ok: false, message: 'Could not reach Gemini just now. Try again in a minute.' };
+  }
+  if (code === 200) return { ok: true, message: 'Key works. Gemini answered in ' + ((Date.now() - t) / 1000).toFixed(1) + ' s.' };
+  if (code === 400 || code === 403) return { ok: false, message: 'Gemini refused this key. Check that you copied all of it.' };
+  if (code === 429) return { ok: false, message: 'The key works but has hit its free limit for now. Try again later.' };
+  return { ok: false, message: 'Gemini did not answer (' + code + '). Try again in a few minutes.' };
+}
+
+function scoreAll_(s, candidates, feedback, deadline) {
+  var key = props_().getProperty('GEMINI_KEY');
+  if (!key) return { verdicts: [], note: 'No AI key saved, so matches are listed unscored.' };
+  var verdicts = [], failures = 0, note = '';
+  var all = CORE.batches(candidates), done = 0;
+  all.forEach(function (batch, i) {
+    if (failures >= 2) return;   // stop calling a provider that keeps failing; the rest stay unscored
+    if (Date.now() + GEMINI_GAP_MS > deadline) return;   // out of time for this run: the rest stay unscored
+    if (i > 0) Utilities.sleep(GEMINI_GAP_MS);
+    done++;
+    var why = 'Gemini did not answer';
+    try {
+      var res = gemini_(key, { contents: [{ parts: [{ text: CORE.buildPrompt(s, feedback, batch) }] }],
+                               generationConfig: { temperature: 0.1, responseMimeType: 'application/json' } });
+      var code = res.getResponseCode();
+      if (code !== 200) { why = code === 429 ? 'the free AI limit was reached' : 'Gemini answered ' + code; throw new Error(why); }
+      why = 'Gemini\'s answer could not be read';
+      var text = JSON.parse(res.getContentText()).candidates[0].content.parts[0].text;
+      verdicts = verdicts.concat(CORE.parseVerdicts(text));
+    } catch (e) {
+      failures++;
+      note = 'AI scoring failed for part of the list (' + why + '); those notices are listed unscored.';
+    }
+  });
+  if (done < all.length && failures < 2) note = [note, 'There were too many notices to score in one run; the rest are listed unscored.'].filter(Boolean).join(' ');
+  return { verdicts: verdicts, note: note };
+}
+
