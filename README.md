@@ -6,7 +6,14 @@
 
 Organisations that bid for consulting and training contracts lose hours scanning tender portals, and most of what they read is irrelevant (fuel, vehicles, construction…). TenderScreener reads every new notice from five international and national portals (UNDP, UNGM, Bangladesh e-GP, BRAC e-Tender, SME Foundation), narrows them to a shortlist with keyword filters, has an LLM judge each one against the organisation's service list, and delivers a short ranked digest by email. It was built for BuildNation, a Bangladeshi edtech company, to screen tenders for its training and consulting work, and any organisation can point it at its own services.
 
-Non-technical staff control what it looks for (services, keywords, recipients, thresholds) from a **Google Sheet**, with no code changes. Their *Relevant / Not relevant* verdicts on past results are fed back to the model, so the screening adapts to the organisation over time.
+Non-technical staff control what it looks for (services, keywords, recipients, thresholds) from a dashboard or a **Google Sheet**, with no code changes. Their *Relevant / Not relevant* verdicts on past results are fed back to the model, so the screening adapts to the organisation over time.
+
+**[Try the live demo](https://rrraiyan.github.io/TenderScreener/)**: a demo company with the real digests from 13 to 23 December 2026. No sign-up needed.
+
+## Two ways to run it
+
+- **Hosted dashboard** (`webapp/`): any organisation signs in with Google, describes itself, pastes a free Gemini key and switches on daily scans. Settings, results and the schedule live in its own Google account, and the email comes from its own Gmail. A daily GitHub Actions job reads the portals once and publishes the public notices for every dashboard (`agent/publish.py`). Setup: [webapp/README.md](webapp/README.md).
+- **Self-hosted** (`agent/`): the full pipeline runs in your own fork on GitHub Actions, controlled from a Google Sheet. This is the setup described below.
 
 ![Daily digest email with two AI-scored tenders and the status of all five portals](docs/sample-digest.png)
 
@@ -36,7 +43,7 @@ GitHub Actions (started daily by the Google Sheet's Apps Script trigger; cron sl
 - **No-code control and a feedback loop:** a Google Sheet plus Apps Script web app serves settings, sends email from an organisational account (no stored mailbox passwords) and logs results. Reviewers' verdicts become few-shot examples in the scoring prompt. The script is marked `@OnlyCurrentDoc`, so it can reach only its own spreadsheet, and `apps_script/appsscript.json` pins its OAuth scopes.
 - **Exactly-once reporting:** a 2-day overlapping lookback plus persistent dedup means a missed run never loses notices and nothing is reported twice. State is saved only after a successful send.
 - **Real-world scraping quirks handled:** anti-forgery tokens, fixed page-size APIs, User-Agent filtering, a server with an incomplete TLS chain (fixed by bundling the missing public intermediate certificate, keeping verification on), Bangla-numeral dates and mixed time zones.
-- **Tested offline:** 33 pytest tests run against recorded real portal responses and fake LLM and email endpoints. They run before every scheduled run and in CI on Windows, macOS and Linux.
+- **Tested offline:** 46 pytest tests run against recorded real portal responses and fake LLM and email endpoints, and 36 Node tests run the hosted edition's server code against stand-ins for Google's services. A parity test checks that both editions' keyword filters keep exactly the same notices from the recorded portal pages. They run before every scheduled run and in CI on Windows, macOS and Linux.
 - **Zero cost:** GitHub Actions, free LLM tiers and Google Workspace. Secrets live only in GitHub Actions secrets, and the schedule is disabled unless explicitly enabled per repository.
 
 ## Quickstart
@@ -96,13 +103,16 @@ The five portals cover UN agencies worldwide and Bangladesh's national ones. Ano
 
 ```
 python -m pytest -q
+node --test "tests/webapp/*.test.js"
 ```
 
-The 33 tests are offline: portal adapters run against recorded responses in `tests/fixtures/`, and the LLM and email endpoints are faked. They take a few seconds.
+All tests are offline: portal adapters run against recorded responses in `tests/fixtures/`, the LLM and email endpoints are faked, and the hosted edition runs against stand-ins for Google's services. They take a few seconds.
+
+After editing anything in `ui/`, rebuild the dashboard pages with `python scripts/build_ui.py`.
 
 ## Tech stack
 
-Python 3.12 · requests · BeautifulSoup · Pydantic · Google Gemini & Cohere APIs · Google Apps Script · GitHub Actions · pytest
+Python 3.12 · requests · BeautifulSoup · Pydantic · Google Gemini & Cohere APIs · Google Apps Script · GitHub Actions and Pages · pytest · Node test runner
 
 ## Project structure
 
@@ -115,11 +125,16 @@ agent/
   filters.py         keyword pre-filter
   state.py           dedup memory and portal health
   notify.py          HTML/text digest rendering
+  publish.py         daily public notice feed for the hosted dashboard
+webapp/              hosted edition: Apps Script server, shared logic, built dashboard page
+ui/                  dashboard source (styles, script, demo data), built by scripts/build_ui.py
+site/                GitHub Pages site: landing page and live demo (built)
 apps_script/
   Code.gs            Google Sheet control panel, mailer and results log
+  feed_starter.gs    daily Google trigger that starts the hosted edition's feed job
   appsscript.json    Apps Script manifest with the pinned OAuth scopes
 config/profile.yaml  example settings (BuildNation's setup), overridden by the sheet
 data/seen.json       memory of processed notices, committed by the daily run
-tests/               offline tests with recorded portal fixtures
-.github/workflows/   daily.yml (production run), ci.yml (tests on 3 OSes)
+tests/               offline tests with recorded portal fixtures; tests/webapp/ for the hosted edition
+.github/workflows/   daily.yml (self-hosted run), publish.yml (feed and site), ci.yml (tests on 3 OSes)
 ```
